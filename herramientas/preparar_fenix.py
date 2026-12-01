@@ -3,11 +3,18 @@
 
 Lee los fotogramas maestros de fuentes/fenix_scroll/ (f_001..f_112 del vuelo y
 final_01..final_24 del bucle de reposo, todos 1280x720 RGBA sobre el mismo escenario)
-y genera lo que el sitio sirve:
+y sus versiones reescaladas ×2 con IA de fuentes/x2/ (las genera reescalar_fenix.py),
+y produce lo que el sitio sirve:
 
-    estaticos/img/fenix/d/NNN.webp   escritorio: resolución completa, recortado a su caja
-    estaticos/img/fenix/m/NNN.webp   móvil: mitad de resolución, mismo recorte
+    estaticos/img/fenix/h/NNN.webp   doble resolución (pantallas grandes o con zoom)
+    estaticos/img/fenix/d/NNN.webp   resolución del escenario
+    estaticos/img/fenix/m/NNN.webp   mitad de resolución
     estaticos/js/fenix-datos.js      recortes, centros de masa y ritmo de scroll
+    estaticos/img/fynex-logo-animado[-15|-2x].webp   logo del hero a 1x, 1,5x y 2x
+
+Las tres versiones salen del maestro ×2, así que hasta la pequeña es más nítida que el
+video original. El navegador baja solo la que necesita (ver fenix-scroll.js).
+Los análisis (repetidos, recortes, ritmo) se hacen sobre los maestros originales.
 
 Qué corrige respecto a servir los maestros tal cual:
 
@@ -19,8 +26,9 @@ Qué corrige respecto a servir los maestros tal cual:
   * El ritmo (cuánto scroll consume cada fotograma) sale de cuánto cambia la imagen
     de uno a otro, para que cada tramo de scroll produzca un cambio visual parecido.
 
-Solo hace falta correrlo si cambian los maestros. Requiere Pillow y numpy, que no
-son dependencias del sitio: build.py sigue siendo solo biblioteca estándar.
+Solo hace falta correrlo si cambian los maestros (y antes, reescalar_fenix.py).
+Requiere Pillow y numpy, que no son dependencias del sitio: build.py sigue siendo solo
+biblioteca estándar.
 
     python herramientas/preparar_fenix.py               # imágenes y datos
     python herramientas/preparar_fenix.py --solo-datos  # solo fenix-datos.js
@@ -38,8 +46,14 @@ from PIL import Image
 
 RAIZ = Path(__file__).resolve().parent.parent
 FUENTES = RAIZ / "fuentes" / "fenix_scroll"
+FUENTES_X2 = RAIZ / "fuentes" / "x2" / "fenix"
+LOGO_X2 = RAIZ / "fuentes" / "x2" / "logo"
 SALIDA_IMG = RAIZ / "estaticos" / "img" / "fenix"
+SALIDA_LOGO = RAIZ / "estaticos" / "img" / "fynex-logo-animado"
 SALIDA_JS = RAIZ / "estaticos" / "js" / "fenix-datos.js"
+
+# Carpeta de cada versión y su escala respecto al escenario
+VARIANTES = {"m": 0.5, "d": 1, "h": 2}
 
 TOTAL_VUELO = 112
 TOTAL_REPOSO = 24
@@ -55,9 +69,10 @@ UMBRAL_REPETIDO_VUELO = 1.5
 # Cambio a partir del cual se da por terminada la fase del logo quieto
 FIN_FASE_LOGO = 2.0
 
-# Calidad WebP. A 90/95 el error medio es 0,3-0,5 sobre 255: no se distingue.
-CALIDAD = 90
-CALIDAD_ALFA = 95
+# Calidad WebP por versión (color, alfa). A 90/95 el error medio es 0,3-0,5 sobre
+# 255: no se distingue. La doble se ve siempre reducida, así que admite algo menos.
+CALIDAD = {"m": (88, 95), "d": (90, 95), "h": (86, 92)}
+CALIDAD_LOGO = {"": 84, "-15": 82, "-2x": 80}
 
 # Peso del reparto uniforme frente al reparto por cambio visual al calcular el ritmo.
 # 0 = todo por cambio visual (los tramos rápidos consumen mucho scroll),
@@ -88,15 +103,16 @@ MEZCLA_MOVIMIENTO = 0.5
 FUNDIDO_BORDE = 56
 
 
-def _mascara_bordes() -> np.ndarray:
+def _mascara_bordes(factor: int) -> np.ndarray:
     def rampa(n: int) -> np.ndarray:
-        d = np.minimum(np.arange(n), np.arange(n)[::-1]).astype(np.float32)
-        t = np.clip(d / FUNDIDO_BORDE, 0, 1)
+        d = np.minimum(np.arange(n), np.arange(n)[::-1]) / factor
+        t = np.clip(d / FUNDIDO_BORDE, 0, 1).astype(np.float32)
         return t * t * (3 - 2 * t)
-    return np.outer(rampa(ESCENARIO[1]), rampa(ESCENARIO[0]))
+    return np.outer(rampa(ESCENARIO[1] * factor), rampa(ESCENARIO[0] * factor))
 
 
-MASCARA_BORDES = _mascara_bordes()
+MASCARA_BORDES = _mascara_bordes(1)
+MASCARA_BORDES_X2 = _mascara_bordes(2)
 
 
 # Con --solo-datos se recalcula fenix-datos.js sin volver a codificar las imágenes
@@ -104,9 +120,10 @@ MASCARA_BORDES = _mascara_bordes()
 SOLO_DATOS = "--solo-datos" in sys.argv
 
 
-def cargar(nombre: str) -> np.ndarray:
-    px = np.array(Image.open(FUENTES / nombre).convert("RGBA"))
-    px[..., 3] = np.round(px[..., 3] * MASCARA_BORDES).astype(np.uint8)
+def cargar(nombre: str, x2: bool = False) -> np.ndarray:
+    px = np.array(Image.open((FUENTES_X2 if x2 else FUENTES) / nombre).convert("RGBA"))
+    mascara = MASCARA_BORDES_X2 if x2 else MASCARA_BORDES
+    px[..., 3] = np.round(px[..., 3] * mascara).astype(np.uint8)
     return px
 
 
@@ -133,19 +150,37 @@ def caja_par(px: np.ndarray) -> tuple[int, int, int, int]:
     return int(x0), int(y0), int(x1 - x0), int(y1 - y0)
 
 
-def guardar(px: np.ndarray, caja, nombre: str) -> tuple[int, int]:
+def guardar(maestro: str, caja, nombre: str) -> dict[str, int]:
+    """Recorta el maestro ×2 a la caja y guarda las tres versiones. Devuelve sus pesos."""
     if SOLO_DATOS:
-        return 0, 0
+        return {}
     x, y, w, h = caja
-    im = Image.fromarray(px, "RGBA")
-    d = im.crop((x, y, x + w, y + h))
-    d.save(SALIDA_IMG / "d" / nombre, "WEBP", quality=CALIDAD,
-           alpha_quality=CALIDAD_ALFA, method=6)
-    medio = im.resize((ESCENARIO[0] // 2, ESCENARIO[1] // 2), Image.LANCZOS)
-    m = medio.crop((x // 2, y // 2, (x + w) // 2, (y + h) // 2))
-    m.save(SALIDA_IMG / "m" / nombre, "WEBP", quality=CALIDAD - 2,
-           alpha_quality=CALIDAD_ALFA, method=6)
-    return (SALIDA_IMG / "d" / nombre).stat().st_size, (SALIDA_IMG / "m" / nombre).stat().st_size
+    doble = Image.fromarray(cargar(maestro, x2=True), "RGBA").crop((2 * x, 2 * y, 2 * (x + w), 2 * (y + h)))
+    pesos = {}
+    for carpeta, escala in VARIANTES.items():
+        im = doble if escala == 2 else doble.resize((round(w * escala), round(h * escala)), Image.LANCZOS)
+        color, alfa = CALIDAD[carpeta]
+        destino = SALIDA_IMG / carpeta / nombre
+        im.save(destino, "WEBP", quality=color, alpha_quality=alfa, method=6)
+        pesos[carpeta] = destino.stat().st_size
+    return pesos
+
+
+def preparar_logo() -> dict[str, int]:
+    """Logo animado del hero a 1x, 1,5x y 2x desde sus fotogramas reescalados."""
+    duraciones = json.loads((LOGO_X2 / "duraciones.json").read_text(encoding="utf-8"))
+    dobles = [Image.open(LOGO_X2 / ("%02d.webp" % k)).convert("RGBA") for k in range(len(duraciones))]
+    ancho, alto = dobles[0].size
+    pesos = {}
+    for sufijo, escala in (("", 0.5), ("-15", 0.75), ("-2x", 1.0)):
+        cuadros = [d if escala == 1 else d.resize((round(ancho * escala), round(alto * escala)), Image.LANCZOS)
+                   for d in dobles]
+        destino = SALIDA_LOGO.with_name(SALIDA_LOGO.name + sufijo + ".webp")
+        cuadros[0].save(destino, "WEBP", save_all=True, append_images=cuadros[1:],
+                        duration=duraciones, loop=0, background=(0, 0, 0, 0),
+                        quality=CALIDAD_LOGO[sufijo], alpha_quality=95, method=6)
+        pesos[destino.name] = destino.stat().st_size
+    return pesos
 
 
 def suavizar(puntos: np.ndarray, sigma: float) -> np.ndarray:
@@ -166,10 +201,17 @@ def main() -> int:
         return 1
 
     if not SOLO_DATOS:
+        faltan = [n for n in ["f_%03d.webp" % (i + 1) for i in range(TOTAL_VUELO)]
+                  + ["final_%02d.webp" % (j + 1) for j in range(TOTAL_REPOSO)]
+                  if not (FUENTES_X2 / n).exists()]
+        if faltan or not (LOGO_X2 / "duraciones.json").exists():
+            print("Faltan maestros reescalados en %s (%d). Corre antes "
+                  "herramientas/reescalar_fenix.py." % (FUENTES_X2.parent, len(faltan)))
+            return 1
         if SALIDA_IMG.exists():
             shutil.rmtree(SALIDA_IMG)
-        (SALIDA_IMG / "d").mkdir(parents=True)
-        (SALIDA_IMG / "m").mkdir(parents=True)
+        for carpeta in VARIANTES:
+            (SALIDA_IMG / carpeta).mkdir(parents=True)
 
     # 1. Vuelo: descartar repetidos, recortar y medir el cambio entre fotogramas
     elegidos, cambios = [], []
@@ -190,12 +232,11 @@ def main() -> int:
         elegidos.append((i, px))
         anterior = px
 
-    vuelo, peso_d, peso_m = [], 0, 0
+    vuelo, peso_archivos = [], {c: 0 for c in VARIANTES}
     for n, (i, px) in enumerate(elegidos):
         caja = caja_par(px)
-        bd, bm = guardar(px, caja, "%03d.webp" % n)
-        peso_d += bd
-        peso_m += bm
+        for c, b in guardar("f_%03d.webp" % (i + 1), caja, "%03d.webp" % n).items():
+            peso_archivos[c] += b
         vuelo.append(list(caja) + [meta[i][0], meta[i][1]])
 
     # 2. Recorrido del cuerpo y de la cámara: el centro de masa, suavizado
@@ -232,16 +273,15 @@ def main() -> int:
         if d < mejor_d:
             mejor, mejor_d = j, d
         caja = caja_par(px)
-        bd, bm = guardar(px, caja, "r%02d.webp" % j)
-        peso_d += bd
-        peso_m += bm
+        for c, b in guardar("final_%02d.webp" % (j + 1), caja, "r%02d.webp" % j).items():
+            peso_archivos[c] += b
         reposo.append(list(caja))
 
     datos = {
-        "version": 4,
+        "version": 5,
         "escenario": list(ESCENARIO),
         "ruta": "img/fenix/",
-        "escalaMovil": 0.5,
+        "variantes": VARIANTES,
         "seguimiento": SEGUIMIENTO,
         "vuelo": vuelo,
         "ritmo": [round(float(r), 5) for r in ritmo],
@@ -264,8 +304,10 @@ def main() -> int:
     print("Reposo: %d fotogramas, empalme en r%02d (diferencia %.2f)"
           % (len(reposo), mejor, mejor_d))
     if not SOLO_DATOS:
-        print("Peso: escritorio %.1f MB, móvil %.1f MB"
-              % (peso_d / 1048576, peso_m / 1048576))
+        print("Peso del vuelo: " + ", ".join(
+            "%s (×%g) %.1f MB" % (c, VARIANTES[c], peso_archivos[c] / 1048576) for c in VARIANTES))
+        print("Logo del hero: " + ", ".join(
+            "%s %.1f MB" % (n, b / 1048576) for n, b in preparar_logo().items()))
     return 0
 
 

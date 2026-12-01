@@ -17,3 +17,6 @@ scratch/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Maestros reescalados x2 (los regenera herramientas/reescalar_fenix.py)
+fuentes/x2/

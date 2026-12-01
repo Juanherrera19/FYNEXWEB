@@ -3810,6 +3810,14 @@ body[style*="#0284c7"] .fx-pilar-chip {
     opacity: 0;
 }
 
+/* Hueco bajo la tarjeta de contacto donde se posa el fénix al final de la página.
+   Mide 0 salvo cuando junto a la tarjeta no cabe (móvil o mucho zoom): entonces
+   fenix-scroll.js le da el alto justo para que el ave no quede detrás de nada. */
+.fx-percha {
+    height: 0;
+    pointer-events: none;
+}
+
 /* Brasas del fondo. Las anima el compositor (solo transform y opacity), así que
    siguen subiendo aunque el lienzo esté quieto y no cuestan nada al hilo principal. */
 .fx-brasas {

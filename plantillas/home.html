@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/fynex.css?v=4.0">
+<link rel="stylesheet" href="/fynex.css?v=5.0">
 </head>
 <body>
 
@@ -121,7 +121,7 @@
                 <div class="fx-hero-logo-frame">
                     <div class="fx-hero-logo-halo"></div>
                     <picture>
-                        <source srcset="/img/fynex-logo-animado.webp" type="image/webp">
+                        <source srcset="/img/fynex-logo-animado.webp?v=5.0 1x, /img/fynex-logo-animado-15.webp?v=5.0 1.5x, /img/fynex-logo-animado-2x.webp?v=5.0 2x" type="image/webp">
                         <img src="/img/fynex-logo-animado-poster.png" 
                              alt="FYNEXHQ — Logo oficial en movimiento" 
                              class="fx-hero-logo-img" 
@@ -256,6 +256,8 @@
             </div>
         </div>
     </div>
+    <!-- Hueco donde se posa el fénix cuando no cabe junto a la tarjeta (lo ajusta fenix-scroll.js) -->
+    <div class="fx-percha" aria-hidden="true"></div>
 </section>
 
 </main>
@@ -595,8 +597,8 @@ document.getElementById('anio').textContent = new Date().getFullYear();
 </script>
 
 <!-- Vuelo del fénix ligado al scroll -->
-<script defer src="/js/fenix-datos.js?v=4.0" onerror="this.onerror=null;this.src='js/fenix-datos.js?v=4.0'"></script>
-<script defer src="/js/fenix-scroll.js?v=4.0" onerror="this.onerror=null;this.src='js/fenix-scroll.js?v=4.0'"></script>
+<script defer src="/js/fenix-datos.js?v=5.0" onerror="this.onerror=null;this.src='js/fenix-datos.js?v=5.0'"></script>
+<script defer src="/js/fenix-scroll.js?v=5.0" onerror="this.onerror=null;this.src='js/fenix-scroll.js?v=5.0'"></script>
 
 </body>
 </html>

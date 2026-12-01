@@ -32,6 +32,8 @@ estaticos/js/fenix-scroll.js  Motor del vuelo del fénix en la portada
 estaticos/js/fenix-datos.js   Datos del vuelo. Generado, no se edita a mano
 estaticos/img/fenix/          Fotogramas del vuelo listos para servir. Generados
 fuentes/fenix_scroll/         Fotogramas maestros del video. No se publican
+fuentes/logo_animado/         Logo animado del hero, maestro. No se publica
+fuentes/x2/                   Maestros reescalados ×2 con IA. Generados, no se versionan
 herramientas/                 Scripts de mantenimiento (no los usa el build)
 dist/                         Salida generada. No se versiona
 ```
@@ -147,36 +149,61 @@ Los colores del sitio salen del logo y viven en `estaticos/fynex.css`, en las va
 ## El vuelo del fénix
 
 En la portada, el logo del hero se convierte en un fénix que vuela con el scroll y se
-posa abajo a la derecha. Lo pinta `estaticos/js/fenix-scroll.js` en un `<canvas>` fijo
-detrás del contenido, sin dependencias.
+posa al final de la página. Lo pinta `estaticos/js/fenix-scroll.js` en un `<canvas>`
+fijo detrás del contenido, sin dependencias.
 
 - **El scroll elige el fotograma con decimales.** La pose es el fotograma entero más
   cercano, pero el cuerpo del ave se desliza de forma continua por el recorrido del
   video, así que no avanza a saltos.
 - **La cámara sigue al ave a medias.** Se la ve volar en la dirección en que mira sin
   salirse de la pantalla. En móvil la sigue casi del todo.
-- **Al final pasa a un bucle de reposo** con un fundido.
+- **Se posa donde no la tapa nada.** Mide cómo queda el final de la página y aterriza
+  junto a la tarjeta de contacto, entre la cabecera y el pie. Si al lado no cabe con
+  buen tamaño (móvil o mucho zoom), se posa debajo de la tarjeta y la página le reserva
+  el alto justo con el `<div class="fx-percha">`. Ahí pasa a un bucle de reposo con un
+  fundido.
+- **Se dibuja a la densidad real de la pantalla**, también con zoom. Cada fotograma se
+  decodifica ya al tamaño en que se va a ver, a partir de la versión más pequeña que
+  alcance, así que el navegador no amplía nada. Hay un tope de memoria (unos 280 MB en
+  escritorio, 100 MB en móvil); por encima, se amplía un poco al dibujar.
 
-Los fotogramas que se sirven no son los del video tal cual. `herramientas/preparar_fenix.py`
-los genera a partir de los maestros en `fuentes/fenix_scroll/`:
+Los fotogramas que se sirven no son los del video tal cual. Se generan en dos pasos.
+
+**1. Reescalado ×2 con IA** (`herramientas/reescalar_fenix.py`). El video es de
+1280×720 y se veía borroso en cuanto el navegador lo ampliaba. Real-ESRGAN, con el
+modelo `realesr-animevideov3` pensado para dibujo animado, lleva los maestros del vuelo
+y el logo animado del hero a doble resolución con trazos nítidos. El resultado va a
+`fuentes/x2/`, que no se versiona porque pesa cientos de MB. El ejecutable no forma
+parte del proyecto: se descarga de las
+[versiones de Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN/releases)
+(v0.2.5.0, `realesrgan-ncnn-vulkan-20220424-windows.zip`). Tarda unos 15 minutos con una
+GPU integrada.
+
+**2. Preparación** (`herramientas/preparar_fenix.py`):
 
 - Quita los fotogramas repetidos del video, que hacían que el ave se frenara y saltara.
-- Recorta cada fotograma a su contenido y lo recomprime: el vuelo pesa 5,9 MB en
-  escritorio y 2,3 MB en móvil.
+- Recorta cada fotograma a su contenido y lo guarda en tres versiones sacadas del
+  maestro ×2: `h` (doble, 9,8 MB), `d` (normal, 6,0 MB) y `m` (mitad, 2,3 MB). Cada
+  pantalla baja solo una.
 - Funde a transparente el ave donde el video la cortaba contra el borde del cuadro.
 - Calcula el ritmo, es decir, cuánto scroll consume cada fotograma.
+- Genera el logo animado del hero a 1x, 1,5x y 2x (`fynex-logo-animado*.webp`); el
+  `srcset` de `home.html` deja que el navegador elija según la pantalla (1,6, 2,4 y
+  2,9 MB).
 
-Solo hay que volver a correrlo si cambian los maestros. Necesita Pillow y numpy, que no
-son dependencias del sitio:
+Solo hay que volver a correrlos si cambian los maestros. Necesitan Pillow, numpy y
+opencv-python, que no son dependencias del sitio:
 
 ```bash
+python herramientas/reescalar_fenix.py --esrgan C:/ruta/realesrgan-ncnn-vulkan.exe
 python herramientas/preparar_fenix.py               # imágenes y datos
 python herramientas/preparar_fenix.py --solo-datos  # solo fenix-datos.js (afinar ritmo)
 ```
 
-Los ajustes de recorrido (dónde aterriza, cuánto se suaviza el scroll, cuándo se suelta
-del logo) están al principio de `fenix-scroll.js`. Si cambias el motor o los datos, sube
-la versión `?v=` de los scripts en `plantillas/home.html`.
+Los ajustes de recorrido (cuánto se suaviza el scroll, cuándo se suelta del logo, el
+margen del reposo, el presupuesto de memoria) están al principio de `fenix-scroll.js`.
+Si cambias el motor, los datos o las imágenes, sube la versión `?v=` en
+`plantillas/home.html`.
 
 ## Notas
 

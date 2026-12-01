@@ -1,5 +1,5 @@
 /**
- * FYNEX — Vuelo del fénix ligado al scroll (motor v4)
+ * FYNEX — Vuelo del fénix ligado al scroll (motor v5)
  *
  * Cómo funciona
  *   El progreso de scroll (0 arriba, 1 al final de la página) se convierte en un
@@ -13,14 +13,20 @@
  *   escenario apaisado del video no cabe en vertical.
  *
  *   Arriba, el ave arranca clavada sobre el logo del hero (una <img> animada) y se
- *   suelta de él con una curva suave. Abajo aterriza a la derecha y pasa a un bucle
- *   de reposo con un fundido, porque la última pose del vuelo no coincide del todo
- *   con el bucle.
+ *   suelta de él con una curva suave. Abajo aterriza en un hueco libre junto a la
+ *   tarjeta de contacto (o debajo, si al lado no cabe) y pasa a un bucle de reposo con
+ *   un fundido, porque la última pose del vuelo no coincide del todo con el bucle.
  *
  *   El scroll se lee en cada cuadro y se sigue con un suavizado exponencial muy corto,
  *   independiente de la tasa de refresco: absorbe los saltos de la rueda del ratón sin
  *   que se note retraso. Cuando el ave llega a su sitio y no hay nada más que animar,
  *   el bucle se detiene hasta el siguiente scroll.
+ *
+ * Nitidez
+ *   El lienzo se dibuja a la densidad real de la pantalla (también con zoom) y los
+ *   fotogramas se decodifican ya al tamaño en que se van a ver, a partir de la
+ *   versión más pequeña que alcance (mitad, normal o doble, reescalada con IA). Así
+ *   el navegador no amplía nada al dibujar y la memoria queda acotada.
  *
  * Datos: estaticos/js/fenix-datos.js, generado por herramientas/preparar_fenix.py.
  */
@@ -51,6 +57,16 @@
     var DESCARGAS = 6;             // fotogramas descargándose a la vez
     var ANCHO_MOVIL = 860;         // mismo corte que el CSS
 
+    var DPR_MAX = 3;               // densidad máxima del lienzo
+    var ANCHO_LIENZO_MAX = 3840;   // px físicos: en monitores enormes se baja la densidad
+    var MEMORIA_ESCRITORIO = 280e6; // bytes de fotogramas decodificados como máximo
+    var MEMORIA_MOVIL = 100e6;
+    var HOLGURA_RESOLUCION = 0.08; // no se redecodifica por cambios de tamaño menores
+
+    var MARGEN_REPOSO = 16;        // px libres alrededor del ave en reposo
+    var ESCALA_MIN_LATERAL = 0.6;  // si junto a la tarjeta el ave queda más pequeña que
+                                   // esta fracción de su tamaño de vuelo, se posa debajo
+
     // [x, y, ancho, alto, centroX, centroY, rutaX, rutaY, camaraX, camaraY]
     //  caja del recorte · ancla de la pose · recorrido suavizado del cuerpo · cámara
     var VUELO = D.vuelo;
@@ -61,6 +77,24 @@
     var ESC_W = D.escenario[0];
     var ESC_H = D.escenario[1];
     var ULTIMO = VUELO[N - 1];
+    var VARIANTES = D.variantes || { m: 0.5, d: 1 };   // carpeta → escala respecto al escenario
+
+    // Píxeles de todos los fotogramas a la escala del escenario (para el presupuesto)
+    // y caja que ocupa el ave en reposo, sumando todas sus poses.
+    var PIXELES_BASE = 0;
+    var CAJA_REPOSO = [Infinity, Infinity, -Infinity, -Infinity];
+    (function () {
+        var k, c;
+        for (k = 0; k < N; k++) PIXELES_BASE += VUELO[k][2] * VUELO[k][3];
+        for (k = 0; k <= NR; k++) {
+            c = k < NR ? REPOSO[k] : ULTIMO;
+            if (k < NR) PIXELES_BASE += c[2] * c[3];
+            CAJA_REPOSO[0] = Math.min(CAJA_REPOSO[0], c[0]);
+            CAJA_REPOSO[1] = Math.min(CAJA_REPOSO[1], c[1]);
+            CAJA_REPOSO[2] = Math.max(CAJA_REPOSO[2], c[0] + c[2]);
+            CAJA_REPOSO[3] = Math.max(CAJA_REPOSO[3], c[1] + c[3]);
+        }
+    })();
 
     // Los fotogramas cuelgan de la misma carpeta que este script (sirve también con
     // el sitio abierto desde disco).
@@ -112,6 +146,7 @@
     var escala = 1;                // escala del escenario durante el vuelo
     var seguimiento = D.seguimiento;
     var medio = { x: 0, y: 0 };    // dónde vuela el ave
+    var reposa = { x: 0, y: 0, s: 1 }; // dónde y a qué escala queda el ave en reposo
     var destino = { x: 0, y: 0 };  // ajuste del tramo final para aterrizar en su sitio
     var maxScroll = 1;
 
@@ -131,10 +166,21 @@
     var indicador = document.getElementById('heroScrollIndicator');
     var indicadorOculto = false;
 
+    // Lo que rodea el sitio donde se posa el ave al final de la página
+    var cabecera = document.querySelector('.fx-header');
+    var seccionContacto = document.getElementById('contacto');
+    var tarjetaContacto = document.querySelector('.fx-contacto-card');
+    var pie = document.querySelector('.fx-footer');
+    var percha = document.querySelector('.fx-percha');
+    var reservaPercha = 0;
+    var geometriaPendiente = false;
+
     // ── Carga de fotogramas ──
-    // Se decodifican fuera del hilo principal y se guardan como ImageBitmap para que
-    // dibujarlos nunca obligue a decodificar en mitad del scroll.
+    // Se decodifican fuera del hilo principal, ya al tamaño en que se van a dibujar, y
+    // se guardan como ImageBitmap para que dibujarlos nunca obligue a decodificar en
+    // mitad del scroll.
     var variante = '';
+    var escalaDecodificada = 0;    // escala (respecto al escenario) de los mapas de bits
     var generacion = 0;
     var vuelo = [], reposo = [];
     var pendientes = [], pedidos = {}, enCurso = 0;
@@ -163,9 +209,40 @@
 
     var conFetch = !!(window.fetch && window.createImageBitmap && location.protocol !== 'file:');
 
+    function liberar(recurso) {
+        if (recurso && recurso.close) recurso.close();
+    }
+
+    /** Reduce un mapa de bits que el navegador decodificó a tamaño completo. */
+    function reducir(bmp, w, h) {
+        var c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        var g = c.getContext('2d');
+        g.imageSmoothingEnabled = true;
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(bmp, 0, 0, w, h);
+        liberar(bmp);
+        return createImageBitmap(c);
+    }
+
+    function decodificar(blob, w, h) {
+        if (!w) return createImageBitmap(blob);
+        return createImageBitmap(blob, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' })
+            .catch(function () { return createImageBitmap(blob); })
+            .then(function (bmp) { return bmp.width > w * 1.1 ? reducir(bmp, w, h) : bmp; });
+    }
+
     function descargar(tipo, i) {
         var gen = generacion;
         var url = BASE + D.ruta + variante + '/' + (tipo === 'v' ? tres(i) : 'r' + dos(i)) + '.webp';
+        var caja = tipo === 'v' ? VUELO[i] : REPOSO[i];
+        // Tamaño final: solo se reduce, nunca se amplía al decodificar
+        var w = 0, h = 0;
+        if (escalaDecodificada < VARIANTES[variante] * 0.97) {
+            w = Math.max(1, Math.round(caja[2] * escalaDecodificada));
+            h = Math.max(1, Math.round(caja[3] * escalaDecodificada));
+        }
         var terminado = false;
         enCurso++;
 
@@ -174,9 +251,14 @@
             terminado = true;
             enCurso--;
             if (gen === generacion && recurso) {
-                (tipo === 'v' ? vuelo : reposo)[i] = recurso;
+                var lista = tipo === 'v' ? vuelo : reposo;
+                var viejo = lista[i];
+                lista[i] = recurso;
+                if (viejo !== recurso) liberar(viejo);
                 if (tipo === 'v' && i === 0) document.body.classList.add('fx-canvas-activo');
                 despertar();
+            } else {
+                liberar(recurso);
             }
             bombear();
         }
@@ -187,7 +269,7 @@
                 if (!r.ok) throw new Error(r.status);
                 return r.blob();
             }).then(function (blob) {
-                return createImageBitmap(blob);
+                return decodificar(blob, w, h);
             }).then(listo, function () { conImagen(url, listo); });
             return;
         }
@@ -210,16 +292,40 @@
         img.src = url;
     }
 
-    function elegirVariante() {
-        // La versión móvil está a mitad de resolución: sirve mientras no haya que ampliarla
-        var necesaria = escala * dpr <= D.escalaMovil * 1.1 ? 'm' : 'd';
-        if (necesaria === variante) return;
-        // Si ya se cargó la versión grande, no se vuelve a la pequeña
-        if (variante === 'd') return;
-        variante = necesaria;
+    /**
+     * Escala a la que conviene tener los fotogramas: la que se ve en pantalla, en px
+     * físicos, sin pasar del presupuesto de memoria. De ella sale qué versión bajar.
+     */
+    function elegirResolucion() {
+        // deviceMemory (GB, solo Chromium) afina el presupuesto en equipos justos o sobrados
+        var gb = navigator.deviceMemory || 0;
+        var memoria = movil ? MEMORIA_MOVIL : MEMORIA_ESCRITORIO;
+        if (gb && gb <= 4) memoria = Math.min(memoria, MEMORIA_MOVIL);
+        else if (!movil && gb >= 8) memoria = MEMORIA_ESCRITORIO * 1.5;
+        var necesaria = escala * dpr;
+        var tope = Math.sqrt(memoria / (4 * PIXELES_BASE));
+        var objetivoEsc = Math.min(necesaria, tope);
+
+        // La versión más pequeña que no haya que ampliar (con un 5 % de tolerancia)
+        var nueva = '', mayor = '';
+        for (var k in VARIANTES) {
+            if (!VARIANTES.hasOwnProperty(k)) continue;
+            if (!mayor || VARIANTES[k] > VARIANTES[mayor]) mayor = k;
+            if (VARIANTES[k] * 1.05 >= objetivoEsc && (!nueva || VARIANTES[k] < VARIANTES[nueva])) nueva = k;
+        }
+        if (!nueva) nueva = mayor;
+        objetivoEsc = Math.min(objetivoEsc, VARIANTES[nueva]);
+
+        var mismo = nueva === variante
+            && objetivoEsc <= escalaDecodificada * (1 + HOLGURA_RESOLUCION)
+            && objetivoEsc >= escalaDecodificada * 0.75;
+        if (mismo) return;
+
+        // Se piden de nuevo todos; los ya cargados se siguen viendo hasta que llegue
+        // su sustituto, así que el ave no desaparece al cambiar el zoom.
+        variante = nueva;
+        escalaDecodificada = objetivoEsc;
         generacion++;
-        vuelo = [];
-        reposo = [];
         pendientes = [];
         pedidos = {};
         for (var i = 0; i < N; i++) pedir('v', i);
@@ -321,20 +427,115 @@
     }
 
     // ── Geometría ──
+    function leerScroll() {
+        return window.pageYOffset || document.documentElement.scrollTop || 0;
+    }
+
     function medirPagina() {
         var doc = document.documentElement;
         maxScroll = Math.max(1, Math.max(doc.scrollHeight, document.body.scrollHeight) - vh);
     }
 
+    /**
+     * Sitio y escala del ave en reposo. Se mira cómo queda el final de la página en
+     * pantalla y se busca un hueco que no tape nada ni quede tapado: a un lado de la
+     * tarjeta de contacto, entre la cabecera y el pie. Si a los lados no cabe con un
+     * tamaño digno (pantallas estrechas o mucho zoom), se posa debajo de la tarjeta y
+     * se le reserva el alto que necesita.
+     */
+    function calcularReposo() {
+        var anchoCaja = CAJA_REPOSO[2] - CAJA_REPOSO[0];
+        var altoCaja = CAJA_REPOSO[3] - CAJA_REPOSO[1];
+        var centroCajaX = (CAJA_REPOSO[0] + CAJA_REPOSO[2]) / 2;
+        var centroCajaY = (CAJA_REPOSO[1] + CAJA_REPOSO[3]) / 2;
+        var M = MARGEN_REPOSO;
+
+        function colocar(cx, cy, s) {
+            reposa = { x: cx - s * (centroCajaX - ULTIMO[4]), y: cy - s * (centroCajaY - ULTIMO[5]), s: s };
+        }
+
+        if (!tarjetaContacto || !pie) {
+            colocar(vw * (movil ? 0.5 : 0.8), vh * (movil ? 0.72 : 0.7), escala);
+            return false;
+        }
+
+        // Coordenadas de pantalla con el scroll al final de la página
+        var desfase = leerScroll() - maxScroll;
+        function caja(el) {
+            var r = el.getBoundingClientRect();
+            return { l: r.left, t: r.top + desfase, r: r.right, b: r.bottom + desfase };
+        }
+        var anchoUtil = document.documentElement.clientWidth || vw;
+        var t = caja(tarjetaContacto);
+        var sec = seccionContacto ? caja(seccionContacto) : t;
+        var techoCabecera = cabecera ? cabecera.getBoundingClientRect().bottom : 0;
+        var techo = Math.max(sec.t, techoCabecera) + M;
+        var suelo = Math.min(vh, caja(pie).t) - M;
+
+        function escalaEn(ancho, alto) {
+            return Math.max(0, Math.min(escala, ancho / anchoCaja, alto / altoCaja));
+        }
+
+        // A los lados: el ave a la altura de la tarjeta, sin salirse del hueco
+        var alto = suelo - techo;
+        var sDer = escalaEn(anchoUtil - M - (t.r + M), alto);
+        var sIzq = escalaEn(t.l - M - M, alto);
+        var sLado = Math.max(sDer, sIzq);
+        if (sLado >= escala * ESCALA_MIN_LATERAL) {
+            var derecha = sDer >= sIzq * 0.9;
+            var cx = derecha ? (t.r + anchoUtil) / 2 : t.l / 2;
+            var mitad = altoCaja * sLado / 2;
+            var cy = limitar((t.t + t.b) / 2, techo + mitad, suelo - mitad);
+            colocar(cx, cy, sLado);
+            return fijarReserva(0);
+        }
+
+        // Debajo de la tarjeta, centrado, con el hueco que haga falta. Si la reserva
+        // cambia, la página se vuelve a medir y esta cuenta se repite con ella puesta.
+        var sDebajo = Math.min(escala, (anchoUtil - 2 * M) / anchoCaja);
+        var hueco = suelo - (t.b + M) - reservaPercha;
+        colocar(anchoUtil / 2, (t.b + M + suelo) / 2, sDebajo);
+        return fijarReserva(Math.max(0, Math.ceil(altoCaja * sDebajo - hueco)));
+    }
+
+    /** Alto extra bajo la tarjeta de contacto. Devuelve true si cambió la página. */
+    function fijarReserva(px) {
+        if (!percha || Math.abs(px - reservaPercha) < 1) return false;
+        reservaPercha = px;
+        percha.style.height = px + 'px';
+        return true;
+    }
+
+    /** Ajuste del tramo final del vuelo para que el último fotograma caiga en su sitio. */
+    function calcularDestino() {
+        var camX = ESC_W / 2 * (1 - seguimiento) + ULTIMO[8] * seguimiento;
+        var camY = ESC_H / 2 * (1 - seguimiento) + ULTIMO[9] * seguimiento;
+        destino = {
+            x: reposa.x - reposa.s * (ULTIMO[6] - camX),
+            y: reposa.y - reposa.s * (ULTIMO[7] - camY)
+        };
+    }
+
+    /** Altura de la página, sitio de reposo y destino, en ese orden. */
+    function geometria() {
+        medirPagina();
+        if (calcularReposo()) {
+            // La reserva cambió la altura de la página: se mide otra vez con ella
+            medirPagina();
+            calcularReposo();
+        }
+        calcularDestino();
+    }
+
     function redimensionar() {
         var w = window.innerWidth;
         var h = window.innerHeight;
-        var nuevoDpr = Math.min(window.devicePixelRatio || 1, w < ANCHO_MOVIL ? 1.3 : 1.25);
+        var nuevoDpr = Math.min(window.devicePixelRatio || 1, DPR_MAX, ANCHO_LIENZO_MAX / w);
         // En móvil la barra de direcciones cambia el alto al hacer scroll. Encoger el
         // lienzo cada vez obliga a reservarlo de nuevo y mueve el ave: se conserva el
         // alto mayor mientras el ancho no cambie.
         if (w === vw && nuevoDpr === dpr && Math.abs(h - vh) < 160 && h <= vh) {
-            medirPagina();
+            geometria();
             return;
         }
         vw = w;
@@ -347,32 +548,18 @@
         canvas.style.width = vw + 'px';
         canvas.style.height = vh + 'px';
 
-        var aterrizaje;
         if (movil) {
             escala = Math.min(vw * 0.95 / 950, vh * 0.5 / ESC_H);
             seguimiento = SEGUIMIENTO_MOVIL;
             medio = { x: vw * 0.5, y: vh * 0.42 };
-            aterrizaje = { x: vw * 0.5, y: vh * 0.74 };
         } else {
             escala = Math.min(vw * 0.95 / ESC_W, vh * 0.92 / ESC_H);
             seguimiento = D.seguimiento;
             medio = { x: vw * 0.5, y: vh * 0.5 };
-            aterrizaje = { x: vw * 0.85, y: vh * 0.79 };
         }
-        // Desplazamiento que deja el último fotograma justo en el punto de aterrizaje
-        var camX = ESC_W / 2 * (1 - seguimiento) + ULTIMO[8] * seguimiento;
-        var camY = ESC_H / 2 * (1 - seguimiento) + ULTIMO[9] * seguimiento;
-        destino = {
-            x: aterrizaje.x - escala * (ULTIMO[6] - camX),
-            y: aterrizaje.y - escala * (ULTIMO[7] - camY)
-        };
 
-        medirPagina();
-        elegirVariante();
-    }
-
-    function leerScroll() {
-        return window.pageYOffset || document.documentElement.scrollTop || 0;
+        geometria();
+        elegirResolucion();
     }
 
     /** Centro del logo del hero, en coordenadas de página, y la escala que lo iguala. */
@@ -393,9 +580,9 @@
         var camX = ESC_W / 2 * (1 - seguimiento) + recorrido(f, 8) * seguimiento;
         var camY = ESC_H / 2 * (1 - seguimiento) + recorrido(f, 9) * seguimiento;
         var l = suave((p - INICIO_ATERRIZAJE) / (1 - INICIO_ATERRIZAJE));
-        var x = mezclar(medio.x, destino.x, l) + escala * (recorrido(f, 6) - camX);
-        var y = mezclar(medio.y, destino.y, l) + escala * (recorrido(f, 7) - camY);
-        var s = escala;
+        var s = mezclar(escala, reposa.s, l);
+        var x = mezclar(medio.x, destino.x, l) + s * (recorrido(f, 6) - camX);
+        var y = mezclar(medio.y, destino.y, l) + s * (recorrido(f, 7) - camY);
 
         // Salida del logo: del punto exacto de la <img> al vuelo libre
         var e = suave(p / FIN_LOGO);
@@ -434,8 +621,16 @@
             var s = pos.s;
             var primero = true;
 
+            // Bucle de reposo: mismo escenario que el último fotograma. Mientras sus
+            // fotogramas no han llegado se sigue viendo el último del vuelo.
+            var t = (ahora - inicioReposo) / 1000 * D.reposoFps + D.reposoInicio;
+            var a = Math.floor(t) % NR;
+            var b = (a + 1) % NR;
+            var frac = t - Math.floor(t);
+            var mezcla = (reposo[a] || reposo[b]) ? mezclaReposo : 0;
+
             // Pose del vuelo, con su centro clavado sobre el punto continuo del recorrido
-            var pesoVuelo = 1 - mezclaReposo;
+            var pesoVuelo = 1 - mezcla;
             var idx = fotogramaDisponible(Math.round(pos.f));
             if (pesoVuelo > 0.001 && idx >= 0) {
                 var v = VUELO[idx];
@@ -443,20 +638,15 @@
                 primero = false;
             }
 
-            // Bucle de reposo: mismo escenario que el último fotograma
-            if (mezclaReposo > 0.001) {
-                var t = (ahora - inicioReposo) / 1000 * D.reposoFps + D.reposoInicio;
-                var a = Math.floor(t) % NR;
-                var b = (a + 1) % NR;
-                var frac = t - Math.floor(t);
+            if (mezcla > 0.001) {
                 var ox = pos.x - s * ULTIMO[4];
                 var oy = pos.y - s * ULTIMO[5];
                 if (reposo[a]) {
-                    dibujarCuadro(reposo[a], REPOSO[a], ox, oy, s, mezclaReposo * (reposo[b] ? 1 - frac : 1), primero);
+                    dibujarCuadro(reposo[a], REPOSO[a], ox, oy, s, mezcla * (reposo[b] ? 1 - frac : 1), primero);
                     primero = false;
                 }
                 if (reposo[b] && frac > 0.001) {
-                    dibujarCuadro(reposo[b], REPOSO[b], ox, oy, s, mezclaReposo * frac, primero);
+                    dibujarCuadro(reposo[b], REPOSO[b], ox, oy, s, mezcla * (reposo[a] ? frac : 1), primero);
                     primero = false;
                 }
             }
@@ -494,6 +684,10 @@
         rafId = 0;
         var dt = ultimoTiempo ? limitar((ahora - ultimoTiempo) / 1000, 0, 0.1) : 1 / 60;
         ultimoTiempo = ahora;
+        if (geometriaPendiente) {
+            geometriaPendiente = false;
+            geometria();
+        }
 
         var scrollReal = leerScroll();
         objetivo = limitar(scrollReal / maxScroll, 0, 1);
@@ -555,16 +749,19 @@
         }
     });
 
-    // La altura de la página cambia al cargar fuentes e imágenes; el progreso tiene
-    // que medirse siempre contra la altura real o el ave aterriza antes o después.
+    // La altura de la página cambia al cargar fuentes e imágenes; el progreso y el sitio
+    // de reposo tienen que medirse siempre contra la página real o el ave aterriza
+    // antes, después o detrás de algo.
+    // Se mide en el siguiente cuadro y no dentro del aviso: la reserva bajo la tarjeta
+    // cambia el alto de la página y, hecho aquí, el navegador lo daría por un bucle.
     if (window.ResizeObserver) {
         new ResizeObserver(function () {
-            medirPagina();
+            geometriaPendiente = true;
             despertar();
         }).observe(document.body);
     }
     window.addEventListener('load', function () {
-        medirPagina();
+        geometria();
         despertar();
     });
 
