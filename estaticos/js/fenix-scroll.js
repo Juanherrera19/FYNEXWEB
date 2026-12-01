@@ -22,11 +22,15 @@
  *   que se note retraso. Cuando el ave llega a su sitio y no hay nada más que animar,
  *   el bucle se detiene hasta el siguiente scroll.
  *
- * Nitidez
- *   El lienzo se dibuja a la densidad real de la pantalla (también con zoom) y los
- *   fotogramas se decodifican ya al tamaño en que se van a ver, a partir de la
- *   versión más pequeña que alcance (mitad, normal o doble, reescalada con IA). Así
- *   el navegador no amplía nada al dibujar y la memoria queda acotada.
+ * Nitidez y coste
+ *   El lienzo se dibuja a la densidad real de la pantalla (también con zoom; en
+ *   móvil, hasta 2x). De los fotogramas se baja la versión más pequeña que alcance
+ *   (mitad, tres cuartos, normal o doble, todas reescaladas con IA) ampliándola como
+ *   mucho un 30 % al dibujar, que en la GPU no cuesta nada. Decodificar una versión
+ *   mayor y reducirla sí cuesta: ocupa los mismos hilos con los que el navegador
+ *   pinta la página y, mientras dura, el scroll pierde cuadros y deja zonas sin
+ *   pintar. Por eso además se decodifican como mucho dos a la vez, primero los más
+ *   cercanos al scroll.
  *
  * Datos: estaticos/js/fenix-datos.js, generado por herramientas/preparar_fenix.py.
  */
@@ -55,9 +59,13 @@
     var SEGUIMIENTO_MOVIL = 0.85;  // en vertical la cámara acompaña casi del todo al ave
     var FUNDIDO_REPOSO = 0.35;     // s: paso del último fotograma al bucle de reposo
     var DESCARGAS = 6;             // fotogramas descargándose a la vez
+    var DECODIFICACIONES = 2;      // fotogramas decodificándose a la vez
     var ANCHO_MOVIL = 860;         // mismo corte que el CSS
 
     var DPR_MAX = 3;               // densidad máxima del lienzo
+    var DPR_MAX_MOVIL = 2;         // en móvil, más densidad no se distingue en el ave y
+                                   // multiplica el lienzo que hay que componer
+    var AMPLIACION_MAX = 1.3;      // cuánto se deja ampliar un fotograma al dibujarlo
     var ANCHO_LIENZO_MAX = 3840;   // px físicos: en monitores enormes se baja la densidad
     var MEMORIA_ESCRITORIO = 280e6; // bytes de fotogramas decodificados como máximo
     var MEMORIA_MOVIL = 100e6;
@@ -176,14 +184,15 @@
     var geometriaPendiente = false;
 
     // ── Carga de fotogramas ──
-    // Se decodifican fuera del hilo principal, ya al tamaño en que se van a dibujar, y
-    // se guardan como ImageBitmap para que dibujarlos nunca obligue a decodificar en
-    // mitad del scroll.
+    // Se descargan y se decodifican en dos colas, las dos por cercanía al scroll. La
+    // decodificación va fuera del hilo principal y se guarda como ImageBitmap, para
+    // que dibujar un fotograma nunca obligue a decodificarlo en mitad del scroll.
     var variante = '';
     var escalaDecodificada = 0;    // escala (respecto al escenario) de los mapas de bits
     var generacion = 0;
     var vuelo = [], reposo = [];
     var pendientes = [], pedidos = {}, enCurso = 0;
+    var colaDecodificar = [], decodificando = 0;
 
     function pedir(tipo, i) {
         var clave = tipo + i;
@@ -192,17 +201,26 @@
         pendientes.push([tipo, i]);
     }
 
-    function bombear() {
+    /** Lo lejos que está un fotograma de lo que se ve ahora (el reposo, al final). */
+    function distancia(tipo, i) {
         var f = fotogramaDe(objetivo);
+        return tipo === 'v' ? Math.abs(i - f) : (N - 1 - f) + 6 + i * 0.2;
+    }
+
+    /** Índice del elemento más cercano al scroll de una cola. */
+    function masCercano(cola, tipoDe, iDe) {
+        var mejor = 0, mejorD = Infinity;
+        for (var k = 0; k < cola.length; k++) {
+            var d = distancia(tipoDe(cola[k]), iDe(cola[k]));
+            if (d < mejorD) { mejorD = d; mejor = k; }
+        }
+        return mejor;
+    }
+
+    function bombear() {
         while (enCurso < DESCARGAS && pendientes.length) {
-            // Primero lo que está más cerca de donde está el scroll ahora
-            var mejor = 0, mejorD = Infinity;
-            for (var k = 0; k < pendientes.length; k++) {
-                var it = pendientes[k];
-                var d = it[0] === 'v' ? Math.abs(it[1] - f) : (N - 1 - f) + 6 + it[1] * 0.2;
-                if (d < mejorD) { mejorD = d; mejor = k; }
-            }
-            var item = pendientes.splice(mejor, 1)[0];
+            var item = pendientes.splice(masCercano(pendientes,
+                function (it) { return it[0]; }, function (it) { return it[1]; }), 1)[0];
             descargar(item[0], item[1]);
         }
     }
@@ -233,51 +251,85 @@
             .then(function (bmp) { return bmp.width > w * 1.1 ? reducir(bmp, w, h) : bmp; });
     }
 
+    /** Guarda un fotograma ya decodificado (si sigue siendo de la resolución actual). */
+    function guardar(tipo, i, gen, recurso) {
+        if (gen !== generacion || !recurso) {
+            liberar(recurso);
+            return;
+        }
+        var lista = tipo === 'v' ? vuelo : reposo;
+        var viejo = lista[i];
+        lista[i] = recurso;
+        if (viejo !== recurso) liberar(viejo);
+        if (tipo === 'v' && i === 0) document.body.classList.add('fx-canvas-activo');
+        despertar();
+    }
+
     function descargar(tipo, i) {
         var gen = generacion;
         var url = BASE + D.ruta + variante + '/' + (tipo === 'v' ? tres(i) : 'r' + dos(i)) + '.webp';
         var caja = tipo === 'v' ? VUELO[i] : REPOSO[i];
-        // Tamaño final: solo se reduce, nunca se amplía al decodificar
+        // Solo se reduce al decodificar cuando la memoria no da para la versión entera
         var w = 0, h = 0;
         if (escalaDecodificada < VARIANTES[variante] * 0.97) {
             w = Math.max(1, Math.round(caja[2] * escalaDecodificada));
             h = Math.max(1, Math.round(caja[3] * escalaDecodificada));
         }
-        var terminado = false;
         enCurso++;
 
-        function listo(recurso) {
-            if (terminado) return;
-            terminado = true;
-            enCurso--;
-            if (gen === generacion && recurso) {
-                var lista = tipo === 'v' ? vuelo : reposo;
-                var viejo = lista[i];
-                lista[i] = recurso;
-                if (viejo !== recurso) liberar(viejo);
-                if (tipo === 'v' && i === 0) document.body.classList.add('fx-canvas-activo');
-                despertar();
-            } else {
-                liberar(recurso);
-            }
-            bombear();
-        }
-
-        // Camino principal: el navegador decodifica el archivo en otro hilo
-        if (conFetch) {
-            fetch(url).then(function (r) {
-                if (!r.ok) throw new Error(r.status);
-                return r.blob();
-            }).then(function (blob) {
-                return decodificar(blob, w, h);
-            }).then(listo, function () { conImagen(url, listo); });
+        if (!conFetch) {
+            conImagen(url, function (r) {
+                enCurso--;
+                guardar(tipo, i, gen, r);
+                bombear();
+            });
             return;
         }
-        conImagen(url, listo);
+        fetch(url).then(function (r) {
+            if (!r.ok) throw new Error(r.status);
+            return r.blob();
+        }).then(function (blob) {
+            enCurso--;
+            colaDecodificar.push({ tipo: tipo, i: i, gen: gen, url: url, blob: blob, w: w, h: h });
+            decodificarSiguiente();
+            bombear();
+        }, function () {
+            enCurso--;
+            conImagen(url, function (r) { guardar(tipo, i, gen, r); });
+            bombear();
+        });
+    }
+
+    function decodificarSiguiente() {
+        while (decodificando < DECODIFICACIONES && colaDecodificar.length) {
+            var t = colaDecodificar.splice(masCercano(colaDecodificar,
+                function (x) { return x.tipo; }, function (x) { return x.i; }), 1)[0];
+            if (t.gen !== generacion) continue;
+            decodificando++;
+            decodificarUno(t);
+        }
+    }
+
+    function decodificarUno(t) {
+        decodificar(t.blob, t.w, t.h).then(function (bmp) {
+            decodificando--;
+            guardar(t.tipo, t.i, t.gen, bmp);
+            decodificarSiguiente();
+        }, function () {
+            decodificando--;
+            conImagen(t.url, function (r) { guardar(t.tipo, t.i, t.gen, r); });
+            decodificarSiguiente();
+        });
     }
 
     /** Alternativa con <img> (sitio abierto desde disco o navegadores antiguos). */
-    function conImagen(url, listo) {
+    function conImagen(url, alTerminar) {
+        var hecho = false;
+        function listo(r) {
+            if (hecho) return;
+            hecho = true;
+            alTerminar(r);
+        }
         var img = new Image();
         img.onload = function () {
             if (window.createImageBitmap) {
@@ -306,12 +358,12 @@
         var tope = Math.sqrt(memoria / (4 * PIXELES_BASE));
         var objetivoEsc = Math.min(necesaria, tope);
 
-        // La versión más pequeña que no haya que ampliar (con un 5 % de tolerancia)
+        // La versión más pequeña que alcance ampliándola como mucho AMPLIACION_MAX
         var nueva = '', mayor = '';
         for (var k in VARIANTES) {
             if (!VARIANTES.hasOwnProperty(k)) continue;
             if (!mayor || VARIANTES[k] > VARIANTES[mayor]) mayor = k;
-            if (VARIANTES[k] * 1.05 >= objetivoEsc && (!nueva || VARIANTES[k] < VARIANTES[nueva])) nueva = k;
+            if (VARIANTES[k] * AMPLIACION_MAX >= objetivoEsc && (!nueva || VARIANTES[k] < VARIANTES[nueva])) nueva = k;
         }
         if (!nueva) nueva = mayor;
         objetivoEsc = Math.min(objetivoEsc, VARIANTES[nueva]);
@@ -328,6 +380,7 @@
         generacion++;
         pendientes = [];
         pedidos = {};
+        colaDecodificar = [];
         for (var i = 0; i < N; i++) pedir('v', i);
         for (var j = 0; j < NR; j++) pedir('r', j);
         bombear();
@@ -530,7 +583,8 @@
     function redimensionar() {
         var w = window.innerWidth;
         var h = window.innerHeight;
-        var nuevoDpr = Math.min(window.devicePixelRatio || 1, DPR_MAX, ANCHO_LIENZO_MAX / w);
+        var nuevoDpr = Math.min(window.devicePixelRatio || 1,
+            w < ANCHO_MOVIL ? DPR_MAX_MOVIL : DPR_MAX, ANCHO_LIENZO_MAX / w);
         // En móvil la barra de direcciones cambia el alto al hacer scroll. Encoger el
         // lienzo cada vez obliga a reservarlo de nuevo y mueve el ave: se conserva el
         // alto mayor mientras el ancho no cambie.

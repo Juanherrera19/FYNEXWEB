@@ -34,6 +34,19 @@ def esc(texto) -> str:
     return html.escape(str(texto or ""), quote=True)
 
 
+def ruta_miniatura(ruta: str, ancho: int) -> str:
+    """Dónde guarda herramientas/miniaturas.py la versión pequeña de una imagen."""
+    return "img/mini/%s-%d.webp" % (Path(ruta).stem, ancho)
+
+
+def miniatura(ruta: str, ancho: int) -> str:
+    """La miniatura de una imagen para mostrarla a `ancho` px, o el original si no se
+    ha generado. Las tarjetas enseñan imágenes pequeñas y decodificar el original
+    entero en mitad del scroll deja la página sin pintar unos cuadros."""
+    mini = ruta_miniatura(ruta, ancho)
+    return mini if (ESTATICOS / mini).exists() else ruta
+
+
 def rellenar(plantilla: str, valores: dict) -> str:
     """
     Sustituye los marcadores {{CLAVE}} de una plantilla.
@@ -135,15 +148,15 @@ def tarjeta(app: dict) -> str:
                     <div class="fx-phone-speaker" aria-hidden="true"></div>
                     <div class="fx-phone-camera" aria-hidden="true"></div>
                     <div class="fx-phone-screen-frame">
-                        <img src="/img/apps/debts-goodbye/capturas/02_dashboard_resumen_real.png" 
+                        <img src="/%s" 
                              alt="Debts Goodbye Dashboard Financiero" 
                              class="fx-device-screen-img" 
                              width="148" 
                              height="260" 
-                             loading="lazy">
+                             loading="lazy" decoding="async">
                     </div>
                 </div>
-            </div>"""
+            </div>""" % miniatura("img/apps/debts-goodbye/capturas/02_dashboard_resumen_real.png", 148)
     elif slug == "audiout":
         mockup_html = """
             <div class="fx-card-mockup-col fx-mockup-col-audiout">
@@ -157,15 +170,15 @@ def tarjeta(app: dict) -> str:
                         <span class="fx-desktop-title-tiny">Audiout Studio</span>
                     </div>
                     <div class="fx-desktop-screen-frame">
-                        <img src="/img/apps/audiout/capturas_reales/01_multi_salida_real.png" 
+                        <img src="/%s" 
                              alt="Audiout Panel Multi-Salida" 
                              class="fx-device-screen-img" 
                              width="190" 
                              height="165" 
-                             loading="lazy">
+                             loading="lazy" decoding="async">
                     </div>
                 </div>
-            </div>"""
+            </div>""" % miniatura("img/apps/audiout/capturas_reales/01_multi_salida_real.png", 190)
     else:
         icono_holo = "🎮" if tipo == "juego" else "✦"
         tag_holo = "JUEGO EN DESARROLLO" if tipo == "juego" else "APP EN DESARROLLO"
@@ -181,8 +194,9 @@ def tarjeta(app: dict) -> str:
 
     # 2. Columna Derecha: Icono, Título, Tagline, Chips de Plataforma y Botones
     if app.get("icono"):
-        icono_html = ('<img src="/%s" alt="%s" class="fx-card-ico-img" width="48" height="48" loading="lazy">' 
-                      % (esc(app["icono"]), nombre))
+        icono_html = ('<img src="/%s" alt="%s" class="fx-card-ico-img" width="48" height="48" '
+                      'loading="lazy" decoding="async">'
+                      % (esc(miniatura(app["icono"], 48)), nombre))
     else:
         icono_html = '<div class="fx-card-ico-img fx-card-ico-placeholder">✦</div>'
 

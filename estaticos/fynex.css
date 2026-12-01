@@ -262,14 +262,16 @@ button { font-family: inherit; }
     transform: translateX(-50%);
     width: min(1100px, 130vw);
     height: 800px;
+    /* El degradado ya es difuso por sí mismo: sin filter: blur, que obligaba a
+       recalcular un desenfoque enorme cada vez que se repintaba el hero. */
     background: radial-gradient(
         ellipse at center,
-        rgba(255, 122, 24, 0.22) 0%,
-        rgba(255, 198, 50, 0.08) 38%,
-        transparent 70%
+        rgba(255, 122, 24, 0.20) 0%,
+        rgba(255, 160, 40, 0.11) 30%,
+        rgba(255, 198, 50, 0.04) 52%,
+        transparent 74%
     );
     pointer-events: none;
-    filter: blur(40px);
 }
 /* ── Estelas Naranjosas de Fuego (Fondo del Hero y Secciones Continuas) ── */
 .fx-hero-estelas-wrap,
@@ -291,25 +293,51 @@ button { font-family: inherit; }
     object-fit: cover;
     pointer-events: none;
 }
+/* Los trazos no se animan: sus filtros se pintan una vez. Se anima la capa que los
+   contiene (solo transform y opacity), que la mueve la GPU sin repintar el hero. */
+.fx-hero-estelas-defs {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+}
+.fx-estelas-capa {
+    position: absolute;
+    inset: 0;
+    transform-origin: 0 0;
+}
+.fx-estelas-capa-aura {
+    animation: fxEstelaPulso 5.5s infinite ease-in-out alternate;
+}
+.fx-estelas-capa-1 {
+    mix-blend-mode: screen;
+    animation: fxEstelaFluir1 8s infinite ease-in-out alternate;
+}
+.fx-estelas-capa-2 {
+    mix-blend-mode: screen;
+    animation: fxEstelaFluir2 10s infinite ease-in-out alternate;
+}
 .fx-estela-aura {
     filter: blur(32px);
-    mix-blend-mode: screen;
-    animation: fxEstelaPulso 5.5s infinite ease-in-out alternate;
 }
 .fx-estela-cinta {
     mix-blend-mode: screen;
     filter: drop-shadow(0 0 16px rgba(255, 122, 24, 0.9)) drop-shadow(0 0 35px rgba(255, 70, 0, 0.6));
 }
-.fx-estela-anim-1 {
-    animation: fxEstelaFluir1 8s infinite ease-in-out alternate;
-}
-.fx-estela-anim-2 {
-    animation: fxEstelaFluir2 10s infinite ease-in-out alternate;
-}
 .fx-estela-nucleo {
     mix-blend-mode: screen;
     filter: drop-shadow(0 0 8px rgba(255, 235, 59, 1)) drop-shadow(0 0 22px rgba(255, 122, 24, 0.95));
-    animation: fxEstelaFluir1 8s infinite ease-in-out alternate;
+}
+/* En móvil las estelas quedan quietas: así el hero se pinta una vez y no ocupa
+   memoria de GPU en tres capas más mientras se hace scroll. */
+@media (max-width: 860px) {
+    .fx-estelas-capa {
+        animation: none;
+        mix-blend-mode: normal;
+    }
+    .fx-estelas-capa-aura {
+        opacity: 0.6;
+    }
 }
 
 @keyframes fxEstelaPulso {
@@ -539,6 +567,11 @@ button { font-family: inherit; }
     background-clip: text;
     -webkit-text-fill-color: transparent;
     color: transparent;
+    /* Cuando el texto parte en varias líneas (en móvil, siempre), Safari pinta el
+       degradado como una sola franja y puede dejar líneas sin color, invisibles. Con
+       'clone' cada línea lleva su propio fondo. */
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
 }
 
 .fx-acciones {
@@ -2936,11 +2969,15 @@ body[style*="#0284c7"] .fx-pilar-chip {
     50% { opacity: 0.45; transform: scale(0.8); }
 }
 
-/* Animación inicial del Hero (visible al cargar sin esperar scroll) */
-.fx-hero .fx-etiqueta { animation: fxEntradaHero 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.05s both; }
-.fx-hero h1 { animation: fxEntradaHero 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both; }
-.fx-hero p { animation: fxEntradaHero 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.25s both; }
-.fx-hero .fx-acciones { animation: fxEntradaHero 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.35s both; }
+/* Animación inicial del Hero (visible al cargar sin esperar scroll).
+   'backwards' y no 'both': al terminar, la animación deja de aplicarse. Con 'both' el
+   texto se quedaba para siempre con una transformación puesta, en una capa aparte, y
+   Safari en iPhone puede dejar de pintar esa capa (sobre todo el texto en degradado)
+   mientras se hace scroll: el título desaparecía. */
+.fx-hero .fx-etiqueta { animation: fxEntradaHero 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.05s backwards; }
+.fx-hero h1 { animation: fxEntradaHero 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.15s backwards; }
+.fx-hero p { animation: fxEntradaHero 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.25s backwards; }
+.fx-hero .fx-acciones { animation: fxEntradaHero 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.35s backwards; }
 
 /* Entrada de Scroll Reveal potenciada */
 .fx-revelar {
@@ -3268,6 +3305,8 @@ body[style*="#0284c7"] .fx-pilar-chip {
         max-height: 240px;
         width: 100%;
         object-fit: contain;
+        /* Una sola sombra: cada una se recalcula en cada fotograma de la animación */
+        filter: drop-shadow(0 0 12px rgba(255, 100, 15, 0.7));
     }
     .fx-hero-txt {
         order: 1;
@@ -3780,6 +3819,7 @@ body[style*="#0284c7"] .fx-pilar-chip {
     .fx-hero .fx-etiqueta, .fx-hero h1, .fx-hero p, .fx-hero .fx-acciones { animation: none; }
     .fx-card, .fx-btn, .fx-showcase-tab, .fx-metrica-card, .fx-showcase-chip { transition: none; }
     .fx-flotante-badge, .fx-etiqueta-punto, .fx-destacada-mockup-wrap, .fx-app-icono-wrap, .fx-marca-ave { animation: none; }
+    .fx-estelas-capa { animation: none; }
 }
 
 /* ═══════════════════════════════════════════════════════════════

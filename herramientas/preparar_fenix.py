@@ -8,6 +8,7 @@ y produce lo que el sitio sirve:
 
     estaticos/img/fenix/h/NNN.webp   doble resolución (pantallas grandes o con zoom)
     estaticos/img/fenix/d/NNN.webp   resolución del escenario
+    estaticos/img/fenix/t/NNN.webp   tres cuartos (móviles)
     estaticos/img/fenix/m/NNN.webp   mitad de resolución
     estaticos/js/fenix-datos.js      recortes, centros de masa y ritmo de scroll
     estaticos/img/fynex-logo-animado[-15|-2x].webp   logo del hero a 1x, 1,5x y 2x
@@ -53,7 +54,7 @@ SALIDA_LOGO = RAIZ / "estaticos" / "img" / "fynex-logo-animado"
 SALIDA_JS = RAIZ / "estaticos" / "js" / "fenix-datos.js"
 
 # Carpeta de cada versión y su escala respecto al escenario
-VARIANTES = {"m": 0.5, "d": 1, "h": 2}
+VARIANTES = {"m": 0.5, "t": 0.75, "d": 1, "h": 2}
 
 TOTAL_VUELO = 112
 TOTAL_REPOSO = 24
@@ -71,7 +72,7 @@ FIN_FASE_LOGO = 2.0
 
 # Calidad WebP por versión (color, alfa). A 90/95 el error medio es 0,3-0,5 sobre
 # 255: no se distingue. La doble se ve siempre reducida, así que admite algo menos.
-CALIDAD = {"m": (88, 95), "d": (90, 95), "h": (86, 92)}
+CALIDAD = {"m": (88, 95), "t": (89, 95), "d": (90, 95), "h": (86, 92)}
 CALIDAD_LOGO = {"": 84, "-15": 82, "-2x": 80}
 
 # Peso del reparto uniforme frente al reparto por cambio visual al calcular el ritmo.

@@ -162,10 +162,12 @@ fijo detrás del contenido, sin dependencias.
   buen tamaño (móvil o mucho zoom), se posa debajo de la tarjeta y la página le reserva
   el alto justo con el `<div class="fx-percha">`. Ahí pasa a un bucle de reposo con un
   fundido.
-- **Se dibuja a la densidad real de la pantalla**, también con zoom. Cada fotograma se
-  decodifica ya al tamaño en que se va a ver, a partir de la versión más pequeña que
-  alcance, así que el navegador no amplía nada. Hay un tope de memoria (unos 280 MB en
-  escritorio, 100 MB en móvil); por encima, se amplía un poco al dibujar.
+- **Se dibuja a la densidad real de la pantalla**, también con zoom (en móvil, hasta
+  2x). Baja la versión más pequeña que alcance ampliándola como mucho un 30 % al dibujar,
+  que en la GPU es gratis. Decodificar una versión mayor y reducirla no lo es: ocupa los
+  mismos hilos con los que el navegador pinta la página y, mientras dura, el scroll
+  pierde cuadros y deja zonas sin pintar (el texto "desaparece"). Por eso, además, se
+  decodifican como mucho dos fotogramas a la vez, los más cercanos al scroll primero.
 
 Los fotogramas que se sirven no son los del video tal cual. Se generan en dos pasos.
 
@@ -182,9 +184,9 @@ GPU integrada.
 **2. Preparación** (`herramientas/preparar_fenix.py`):
 
 - Quita los fotogramas repetidos del video, que hacían que el ave se frenara y saltara.
-- Recorta cada fotograma a su contenido y lo guarda en tres versiones sacadas del
-  maestro ×2: `h` (doble, 9,8 MB), `d` (normal, 6,0 MB) y `m` (mitad, 2,3 MB). Cada
-  pantalla baja solo una.
+- Recorta cada fotograma a su contenido y lo guarda en cuatro versiones sacadas del
+  maestro ×2: `h` (doble, 9,8 MB), `d` (normal, 6,0 MB), `t` (tres cuartos, 4,0 MB,
+  la de los móviles) y `m` (mitad, 2,3 MB). Cada pantalla baja solo una.
 - Funde a transparente el ave donde el video la cortaba contra el borde del cuadro.
 - Calcula el ritmo, es decir, cuánto scroll consume cada fotograma.
 - Genera el logo animado del hero a 1x, 1,5x y 2x (`fynex-logo-animado*.webp`); el
@@ -204,6 +206,26 @@ Los ajustes de recorrido (cuánto se suaviza el scroll, cuándo se suelta del lo
 margen del reposo, el presupuesto de memoria) están al principio de `fenix-scroll.js`.
 Si cambias el motor, los datos o las imágenes, sube la versión `?v=` en
 `plantillas/home.html`.
+
+## Rendimiento del scroll
+
+La portada tiene mucho movimiento y es fácil que el scroll se atasque. Lo que se cuida:
+
+- **Solo se anima transform y opacity**, que mueve la GPU sin repintar. Las estelas del
+  hero son SVG quietos dentro de capas animadas; animar los trazos uno a uno obligaba a
+  repintar el hero en cada cuadro, incluso fuera de pantalla. En móvil están quietas.
+- **Nada de leer medidas de la página en cada evento de scroll.** Las posiciones de las
+  secciones se miden al cambiar el tamaño de la página, y las clases solo se tocan
+  cuando cambian.
+- **Las imágenes pequeñas son pequeñas.** Las tarjetas del catálogo usan miniaturas a
+  3x de su tamaño en pantalla (`estaticos/img/mini/`, las genera
+  `herramientas/miniaturas.py`); decodificar los originales de hasta 1 MB al entrar en
+  pantalla dejaba cuadros sin pintar. `build.py` usa la miniatura si existe y, si no,
+  el original.
+
+Medido con Chrome (traza de rendimiento, scroll de ida y vuelta a 1600 px/s): en
+escritorio, de 101 a 22 cuadros perdidos y de 27 a 8 con zonas sin pintar; en móvil,
+de 18 a 15 y de 12 a 6.
 
 ## Notas
 

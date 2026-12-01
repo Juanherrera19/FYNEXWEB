@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/fynex.css?v=5.0">
+<link rel="stylesheet" href="/fynex.css?v=5.1">
 </head>
 <body>
 
@@ -43,9 +43,11 @@
 
 <!-- ═══════ HERO ═══════ -->
 <section class="fx-hero">
-    <!-- Estelas cálidas de fuego ambarino radiantes en el fondo (Tonalidad naranja aterciopelada) -->
+    <!-- Estelas de fuego del fondo. Cada capa es un SVG quieto (sus filtros se pintan una
+         sola vez) y lo que se anima es la capa entera, que la mueve la GPU sin repintar
+         el hero. Animar los trazos SVG uno a uno obligaba a repintarlo en cada cuadro. -->
     <div class="fx-hero-estelas-wrap" aria-hidden="true">
-        <svg class="fx-hero-estelas-svg" viewBox="0 0 1600 700" preserveAspectRatio="none">
+        <svg class="fx-hero-estelas-defs" width="0" height="0" focusable="false">
             <defs>
                 <linearGradient id="estelaFuegoPrincipal" x1="0%" y1="100%" x2="100%" y2="15%">
                     <stop offset="0%" stop-color="#9a3412" stop-opacity="0" />
@@ -77,27 +79,35 @@
                     <stop offset="100%" stop-color="#ea580c" stop-opacity="0" />
                 </linearGradient>
             </defs>
-
-            <!-- 1. Resplandor difuso amplio de fondo (Atmósfera cálida no cegadora) -->
-            <path class="fx-estela-aura" d="M -40,685 C 380,680 700,610 980,550 C 1220,495 1420,380 1640,220" 
-                  fill="none" stroke="url(#estelaFuegoPrincipal)" stroke-width="75" opacity="0.35" />
-
-            <!-- 2. Cinta ancha principal que cruza hacia el fénix -->
-            <path class="fx-estela-cinta fx-estela-anim-1" d="M -40,680 C 380,680 700,605 980,545 C 1220,490 1420,375 1640,215" 
-                  fill="none" stroke="url(#estelaFuegoPrincipal)" stroke-width="24" stroke-linecap="round" />
-
-            <!-- 3. Cinta secundaria que asciende tras las alas del fénix -->
-            <path class="fx-estela-cinta fx-estela-anim-2" d="M 60,700 C 460,650 820,580 1140,500 C 1350,410 1520,270 1640,100" 
-                  fill="none" stroke="url(#estelaFuegoSecundaria)" stroke-width="16" stroke-linecap="round" />
-
-            <!-- 4. Tercera cinta suave en arco superior para mayor riqueza visual -->
-            <path class="fx-estela-cinta fx-estela-anim-1" d="M -20,640 C 320,620 660,560 940,490 C 1180,420 1390,320 1620,180" 
-                  fill="none" stroke="url(#estelaFuegoSuave)" stroke-width="12" stroke-linecap="round" />
-
-            <!-- 5. Filamento cálido central que guía la mirada sin saturar -->
-            <path class="fx-estela-nucleo" d="M -35,682 C 385,678 705,603 985,543 C 1225,488 1425,373 1640,213" 
-                  fill="none" stroke="url(#estelaFuegoNucleo)" stroke-width="3.5" stroke-linecap="round" />
         </svg>
+
+        <!-- Resplandor difuso amplio de fondo -->
+        <div class="fx-estelas-capa fx-estelas-capa-aura">
+            <svg class="fx-hero-estelas-svg" viewBox="0 0 1600 700" preserveAspectRatio="none">
+                <path class="fx-estela-aura" d="M -40,685 C 380,680 700,610 980,550 C 1220,495 1420,380 1640,220"
+                      fill="none" stroke="url(#estelaFuegoPrincipal)" stroke-width="75" />
+            </svg>
+        </div>
+
+        <!-- Cinta secundaria que asciende tras las alas del fénix -->
+        <div class="fx-estelas-capa fx-estelas-capa-2">
+            <svg class="fx-hero-estelas-svg" viewBox="0 0 1600 700" preserveAspectRatio="none">
+                <path class="fx-estela-cinta" d="M 60,700 C 460,650 820,580 1140,500 C 1350,410 1520,270 1640,100"
+                      fill="none" stroke="url(#estelaFuegoSecundaria)" stroke-width="16" stroke-linecap="round" />
+            </svg>
+        </div>
+
+        <!-- Cinta principal, arco superior y filamento central, que se mueven juntos -->
+        <div class="fx-estelas-capa fx-estelas-capa-1">
+            <svg class="fx-hero-estelas-svg" viewBox="0 0 1600 700" preserveAspectRatio="none">
+                <path class="fx-estela-cinta" d="M -40,680 C 380,680 700,605 980,545 C 1220,490 1420,375 1640,215"
+                      fill="none" stroke="url(#estelaFuegoPrincipal)" stroke-width="24" stroke-linecap="round" />
+                <path class="fx-estela-cinta" d="M -20,640 C 320,620 660,560 940,490 C 1180,420 1390,320 1620,180"
+                      fill="none" stroke="url(#estelaFuegoSuave)" stroke-width="12" stroke-linecap="round" />
+                <path class="fx-estela-nucleo" d="M -35,682 C 385,678 705,603 985,543 C 1225,488 1425,373 1640,213"
+                      fill="none" stroke="url(#estelaFuegoNucleo)" stroke-width="3.5" stroke-linecap="round" />
+            </svg>
+        </div>
     </div>
 
     <div class="fx-contenedor">
@@ -286,16 +296,17 @@
 <script>
 document.getElementById('anio').textContent = new Date().getFullYear();
 
-// Header fijado translúcido con cambio de fondo al scroll
+// Header fijado translúcido con cambio de fondo al scroll. Solo toca la clase cuando
+// cambia: tocarla en cada evento de scroll obliga a recalcular estilos sin motivo.
 (function () {
     var header = document.querySelector('.fx-header');
     if (!header) return;
+    var conScroll = null;
     function actualizarCabecera() {
-        if (window.pageYOffset > 15) {
-            header.classList.add('con-scroll');
-        } else {
-            header.classList.remove('con-scroll');
-        }
+        var ahora = window.pageYOffset > 15;
+        if (ahora === conScroll) return;
+        conScroll = ahora;
+        header.classList.toggle('con-scroll', ahora);
     }
     window.addEventListener('scroll', actualizarCabecera, { passive: true });
     actualizarCabecera();
@@ -312,45 +323,53 @@ document.getElementById('anio').textContent = new Date().getFullYear();
     var secciones = ids.map(function (id) {
         return document.getElementById(id);
     }).filter(Boolean);
+    var hero = document.querySelector('.fx-hero');
+
+    // Las posiciones de las secciones se miden solo cuando cambia la página, no en cada
+    // evento de scroll: leerlas ahí obliga al navegador a recalcular la maquetación en
+    // mitad del scroll.
+    var umbralHero = 280, tramos = [], finPagina = 0, activa;
+    function medir() {
+        var headerAlto = 80;
+        umbralHero = hero ? (hero.offsetTop + hero.offsetHeight - 220) : 280;
+        tramos = secciones.map(function (el) {
+            var top = el.offsetTop - headerAlto - 60;
+            return { id: el.id, top: top, bottom: top + el.offsetHeight };
+        });
+        finPagina = document.documentElement.scrollHeight - window.innerHeight - 140;
+    }
 
     function actualizarActivo() {
         var scrollY = window.pageYOffset || document.documentElement.scrollTop;
-        var headerAlto = 80;
         var seccionActual = null;
 
-        var hero = document.querySelector('.fx-hero');
-        var umbralHero = hero ? (hero.offsetTop + hero.offsetHeight - 220) : 280;
-
         if (scrollY >= umbralHero) {
-            for (var i = 0; i < secciones.length; i++) {
-                var el = secciones[i];
-                var top = el.offsetTop - headerAlto - 60;
-                var bottom = top + el.offsetHeight;
-                if (scrollY >= top && scrollY < bottom) {
-                    seccionActual = el.id;
+            for (var i = 0; i < tramos.length; i++) {
+                if (scrollY >= tramos[i].top && scrollY < tramos[i].bottom) {
+                    seccionActual = tramos[i].id;
                     break;
                 }
             }
-
             // Al acercarse al final del scroll, fijar en contacto
-            if ((window.innerHeight + scrollY) >= (document.documentElement.scrollHeight - 140)) {
-                seccionActual = 'contacto';
-            }
+            if (scrollY >= finPagina) seccionActual = 'contacto';
         }
 
+        if (seccionActual === activa) return;
+        activa = seccionActual;
         enlaces.forEach(function (enlace) {
-            var sec = enlace.getAttribute('data-seccion');
-            if (sec === seccionActual) {
-                enlace.classList.add('activo');
-            } else {
-                enlace.classList.remove('activo');
-            }
+            enlace.classList.toggle('activo', enlace.getAttribute('data-seccion') === seccionActual);
         });
     }
 
+    function remedir() {
+        medir();
+        actualizarActivo();
+    }
     window.addEventListener('scroll', actualizarActivo, { passive: true });
-    window.addEventListener('resize', actualizarActivo);
-    actualizarActivo();
+    window.addEventListener('resize', remedir);
+    window.addEventListener('load', remedir);
+    if (window.ResizeObserver) new ResizeObserver(remedir).observe(document.body);
+    remedir();
 
     // Scroll suave ajustado al hacer click en los botones del encabezado
     enlaces.forEach(function (enlace) {
@@ -597,8 +616,8 @@ document.getElementById('anio').textContent = new Date().getFullYear();
 </script>
 
 <!-- Vuelo del fénix ligado al scroll -->
-<script defer src="/js/fenix-datos.js?v=5.0" onerror="this.onerror=null;this.src='js/fenix-datos.js?v=5.0'"></script>
-<script defer src="/js/fenix-scroll.js?v=5.0" onerror="this.onerror=null;this.src='js/fenix-scroll.js?v=5.0'"></script>
+<script defer src="/js/fenix-datos.js?v=5.1" onerror="this.onerror=null;this.src='js/fenix-datos.js?v=5.1'"></script>
+<script defer src="/js/fenix-scroll.js?v=5.1" onerror="this.onerror=null;this.src='js/fenix-scroll.js?v=5.1'"></script>
 
 </body>
 </html>
