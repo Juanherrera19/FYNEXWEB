@@ -22,12 +22,18 @@ en frío, es gratis y no hay nada que mantener.
 ## Estructura
 
 ```
-build.py                 Genera dist/ a partir del catálogo y las plantillas
-contenido/catalogo.py    Los productos. Única fuente de verdad
-plantillas/home.html     Portada
-plantillas/app.html      Página de detalle de un producto
-estaticos/               CSS e imágenes, se copian tal cual
-dist/                    Salida generada. No se versiona
+build.py                      Genera dist/ a partir del catálogo y las plantillas
+contenido/catalogo.py         Los productos. Única fuente de verdad
+plantillas/home.html          Portada
+plantillas/app.html           Página de detalle de un producto
+plantillas/descargas.html     Página de descargas (productos con url_descargas)
+estaticos/                    CSS, JS e imágenes, se copian tal cual
+estaticos/js/fenix-scroll.js  Motor del vuelo del fénix en la portada
+estaticos/js/fenix-datos.js   Datos del vuelo. Generado, no se edita a mano
+estaticos/img/fenix/          Fotogramas del vuelo listos para servir. Generados
+fuentes/fenix_scroll/         Fotogramas maestros del video. No se publican
+herramientas/                 Scripts de mantenimiento (no los usa el build)
+dist/                         Salida generada. No se versiona
 ```
 
 ## Uso
@@ -138,6 +144,40 @@ for nombre, lado in [('fynex-logo-sm.png', 96), ('fynex-logo.png', 320)]:
 Los colores del sitio salen del logo y viven en `estaticos/fynex.css`, en las variables
 `--fx-acento` (naranja) y `--fx-acento-2` (dorado).
 
+## El vuelo del fénix
+
+En la portada, el logo del hero se convierte en un fénix que vuela con el scroll y se
+posa abajo a la derecha. Lo pinta `estaticos/js/fenix-scroll.js` en un `<canvas>` fijo
+detrás del contenido, sin dependencias.
+
+- **El scroll elige el fotograma con decimales.** La pose es el fotograma entero más
+  cercano, pero el cuerpo del ave se desliza de forma continua por el recorrido del
+  video, así que no avanza a saltos.
+- **La cámara sigue al ave a medias.** Se la ve volar en la dirección en que mira sin
+  salirse de la pantalla. En móvil la sigue casi del todo.
+- **Al final pasa a un bucle de reposo** con un fundido.
+
+Los fotogramas que se sirven no son los del video tal cual. `herramientas/preparar_fenix.py`
+los genera a partir de los maestros en `fuentes/fenix_scroll/`:
+
+- Quita los fotogramas repetidos del video, que hacían que el ave se frenara y saltara.
+- Recorta cada fotograma a su contenido y lo recomprime: el vuelo pesa 5,9 MB en
+  escritorio y 2,3 MB en móvil.
+- Funde a transparente el ave donde el video la cortaba contra el borde del cuadro.
+- Calcula el ritmo, es decir, cuánto scroll consume cada fotograma.
+
+Solo hay que volver a correrlo si cambian los maestros. Necesita Pillow y numpy, que no
+son dependencias del sitio:
+
+```bash
+python herramientas/preparar_fenix.py               # imágenes y datos
+python herramientas/preparar_fenix.py --solo-datos  # solo fenix-datos.js (afinar ritmo)
+```
+
+Los ajustes de recorrido (dónde aterriza, cuánto se suaviza el scroll, cuándo se suelta
+del logo) están al principio de `fenix-scroll.js`. Si cambias el motor o los datos, sube
+la versión `?v=` de los scripts en `plantillas/home.html`.
+
 ## Notas
 
 - Todo texto que sale del catálogo se escapa antes de insertarse en la página. Hoy el
@@ -146,4 +186,6 @@ Los colores del sitio salen del logo y viven en `estaticos/fynex.css`, en las va
 - Si una plantilla queda con un marcador `{{...}}` sin valor, el build falla a
   propósito: es mejor verlo al generar que descubrirlo en producción.
 - El sitio genera `robots.txt` y `sitemap.xml` automáticamente a partir del catálogo.
-- Las animaciones se anulan bajo `prefers-reduced-motion`.
+- Las animaciones CSS se anulan bajo `prefers-reduced-motion`. El vuelo del fénix se
+  mantiene, porque lo mueve el propio scroll, pero sin brasas ni chispas. Windows activa
+  esa preferencia al desactivar «Mostrar animaciones».

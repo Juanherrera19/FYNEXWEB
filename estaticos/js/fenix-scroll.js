@@ -1,790 +1,576 @@
 /**
- * FYNEX — Motor Cinematográfico de Vuelo del Fénix Ultra-Optimizado (v3.0)
- * 
- * Mejoras clave respecto a v2.3:
- *   1. Mapeo NO-LINEAL de fotogramas por longitud de arco: el scroll se distribuye
- *      proporcional al movimiento visual real del ave (elimina saltos y pausas).
- *   2. Interpolación directa sin lerp: el progreso visual sigue al scroll en tiempo real
- *      sin retraso, pero con micro-suavizado para evitar vibraciones en scroll rápido.
- *   3. Patrón de carga inteligente: frames críticos (picos de movimiento) se cargan primero.
- *   4. RAF optimizado: cuando el progreso no cambia, reduce a 30fps y para partículas
- *      ociosas se detiene completamente hasta nuevo scroll.
- *   5. Un solo paso de dibujo condicional (elimina la doble drawImage).
+ * FYNEX — Vuelo del fénix ligado al scroll (motor v4)
+ *
+ * Cómo funciona
+ *   El progreso de scroll (0 arriba, 1 al final de la página) se convierte en un
+ *   fotograma con decimales según el ritmo precalculado. La pose que se ve es el
+ *   fotograma entero más cercano, pero la posición del ave se interpola entre
+ *   fotogramas sobre el recorrido real del video: el cuerpo se desliza de forma
+ *   continua y lo único que cambia a pasos es la pose, como en cualquier animación.
+ *
+ *   La cámara sigue al ave a medias, así que se ve volar en la dirección en la que
+ *   mira sin salirse de la pantalla. En móvil la sigue casi del todo, porque el
+ *   escenario apaisado del video no cabe en vertical.
+ *
+ *   Arriba, el ave arranca clavada sobre el logo del hero (una <img> animada) y se
+ *   suelta de él con una curva suave. Abajo aterriza a la derecha y pasa a un bucle
+ *   de reposo con un fundido, porque la última pose del vuelo no coincide del todo
+ *   con el bucle.
+ *
+ *   El scroll se lee en cada cuadro y se sigue con un suavizado exponencial muy corto,
+ *   independiente de la tasa de refresco: absorbe los saltos de la rueda del ratón sin
+ *   que se note retraso. Cuando el ave llega a su sitio y no hay nada más que animar,
+ *   el bucle se detiene hasta el siguiente scroll.
+ *
+ * Datos: estaticos/js/fenix-datos.js, generado por herramientas/preparar_fenix.py.
  */
 (function () {
     'use strict';
 
-    var TOTAL_FRAMES = 112;
-    var BASE_W = 1280;
-    var BASE_H = 720;
-
-    // ── LUT de longitud de arco: 129 entradas (0..128) → índice de fotograma (0..111) ──
-    // Generada a partir de la distancia euclidiana del centro de masa entre fotogramas,
-    // con inflado mínimo para evitar zonas muertas.
-    // scroll_progress → FRAME_LUT[Math.round(progress * 128)]
-    var FRAME_LUT = [0,4,8,12,15,17,19,21,22,23,24,25,26,26,27,27,28,29,32,35,37,39,40,42,43,44,45,46,47,47,48,48,50,51,51,51,52,53,54,55,55,55,56,56,58,59,60,61,62,62,63,63,64,64,66,66,66,67,67,67,67,67,68,68,68,68,69,69,70,70,70,71,71,71,72,72,72,73,74,74,75,75,75,76,76,78,79,79,79,80,81,82,83,84,87,87,88,88,90,90,90,91,91,91,91,92,92,94,95,95,96,96,96,96,97,97,98,99,99,99,100,100,100,101,102,103,104,107,111];
-    var LUT_SIZE = 128;
-
-    // Metadatos de centro de masa y caja delimitadora por fotograma
-    var FRAMES_META = [
-        [617.8, 366.5, 441, 569], [617.9, 366.3, 440, 569], [618.1, 366.0, 440, 568], [618.4, 365.8, 440, 569],
-        [618.5, 365.7, 440, 568], [618.6, 365.4, 439, 571], [619.1, 365.4, 439, 569], [619.5, 365.2, 439, 569],
-        [620.0, 364.9, 437, 569], [620.6, 364.3, 437, 570], [621.6, 363.7, 437, 569], [622.4, 363.7, 439, 571],
-        [621.9, 363.0, 439, 573], [621.6, 365.2, 445, 574], [621.0, 371.0, 463, 578], [619.3, 379.8, 491, 587],
-        [615.3, 388.8, 527, 602], [611.1, 396.4, 558, 619], [608.7, 404.9, 587, 648], [608.1, 410.1, 595, 656],
-        [605.6, 416.1, 565, 653], [609.7, 408.7, 488, 657], [612.6, 397.4, 484, 654], [637.1, 379.2, 526, 643],
-        [637.1, 379.3, 527, 643], [645.4, 369.2, 602, 636], [675.3, 368.1, 548, 661], [706.9, 357.4, 525, 650],
-        [744.1, 343.3, 581, 646], [744.3, 343.1, 582, 646], [749.1, 336.0, 636, 650], [751.7, 330.1, 663, 656],
-        [749.5, 330.5, 663, 664], [749.5, 330.3, 663, 664], [747.9, 330.0, 665, 668], [742.9, 325.6, 661, 679],
-        [728.3, 313.5, 651, 709], [728.3, 313.4, 650, 709], [718.2, 315.8, 629, 709], [706.8, 317.7, 628, 709],
-        [691.1, 309.6, 676, 709], [691.0, 309.4, 676, 709], [686.1, 308.8, 702, 709], [675.8, 312.4, 736, 709],
-        [643.2, 328.8, 835, 709], [643.2, 328.7, 835, 709], [630.3, 337.5, 878, 691], [597.1, 350.1, 944, 660],
-        [563.2, 345.3, 976, 629], [563.1, 345.3, 976, 630], [548.9, 341.3, 991, 606], [527.6, 334.9, 1012, 510],
-        [474.1, 340.3, 1032, 474], [474.1, 340.3, 1032, 474], [454.0, 346.4, 1013, 504], [428.2, 353.2, 984, 531],
-        [377.3, 379.4, 928, 543], [377.2, 379.4, 928, 543], [368.9, 392.4, 918, 560], [366.5, 401.0, 874, 576],
-        [390.4, 413.5, 821, 573], [390.6, 413.6, 822, 573], [417.4, 424.7, 816, 569], [445.2, 438.2, 815, 564],
-        [490.8, 455.3, 917, 553], [491.0, 455.2, 917, 553], [502.6, 473.0, 944, 553], [525.1, 518.2, 953, 557],
-        [660.0, 525.7, 1027, 556], [660.2, 525.6, 1027, 556], [722.5, 516.0, 1156, 554], [750.6, 507.3, 1132, 563],
-        [808.2, 460.3, 1085, 617], [808.4, 460.2, 1085, 617], [819.2, 437.0, 1050, 635], [850.4, 395.0, 1018, 651],
-        [875.3, 352.4, 1019, 686], [875.4, 352.3, 1019, 687], [884.5, 337.8, 1019, 681], [894.0, 314.2, 1020, 691],
-        [894.3, 266.2, 1030, 695], [894.3, 266.2, 1030, 695], [887.1, 253.8, 1035, 695], [882.1, 221.0, 1019, 693],
-        [878.4, 219.0, 861, 665], [878.4, 219.0, 861, 665], [873.1, 222.0, 858, 650], [874.1, 237.7, 570, 495],
-        [916.7, 254.5, 518, 381], [916.9, 254.6, 518, 382], [936.3, 265.5, 564, 412], [998.7, 278.4, 592, 506],
-        [1054.2, 311.0, 588, 577], [1054.4, 311.1, 589, 576], [1054.5, 310.9, 588, 576], [1069.3, 328.8, 573, 595],
-        [1101.2, 367.4, 457, 593], [1125.8, 428.4, 331, 571], [1125.9, 428.3, 331, 571], [1132.1, 463.2, 378, 551],
-        [1126.8, 518.5, 438, 498], [1110.7, 563.7, 455, 408], [1110.7, 563.6, 456, 408], [1104.3, 575.5, 443, 355],
-        [1095.7, 584.4, 420, 255], [1082.9, 573.2, 439, 231], [1082.8, 573.2, 439, 231], [1088.3, 564.6, 409, 247],
-        [1087.5, 559.8, 397, 272], [1089.8, 557.6, 378, 289], [1089.8, 557.5, 378, 289], [1090.2, 557.6, 378, 290]
-    ];
-
+    var D = window.FENIX_DATOS;
     var canvas = document.getElementById('fenixScrollCanvas');
-    if (!canvas) return;
-    var ctx = canvas.getContext('2d', { alpha: true });
+    if (!D || !canvas || !canvas.getContext) return;
+
+    // Con movimiento reducido el vuelo se mantiene, porque lo mueve el propio scroll
+    // del usuario, pero se quita la animación ambiental que se mueve sola: brasas y
+    // chispas. (Windows activa esta preferencia al desactivar "Mostrar animaciones".)
+    var reducido = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+    var ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Detectar ruta base automáticamente
-    var baseAssetPath = (function () {
-        var baseEl = document.querySelector('base[href]');
-        if (baseEl && baseEl.href) return baseEl.href.replace(/\/$/, '') + '/';
+    // ── Ajustes ──
+    var SUAVIZADO = 0.07;          // s: constante de tiempo con la que el ave alcanza al scroll
+    var FIN_LOGO = 0.2;            // progreso en que el ave termina de soltarse del logo
+    var ARRASTRE_LOGO = 0.6;       // fracción del scroll que acompaña al ave al salir del logo
+    var UMBRAL_LOGO = 0.003;       // por debajo se ve la <img> del hero; por encima, el lienzo
+    var INICIO_ATERRIZAJE = 0.5;   // progreso en que el ave empieza a ir a su sitio final
+                                   // (largo, para no sumarse al picado del propio video)
+    var SEGUIMIENTO_MOVIL = 0.85;  // en vertical la cámara acompaña casi del todo al ave
+    var FUNDIDO_REPOSO = 0.35;     // s: paso del último fotograma al bucle de reposo
+    var DESCARGAS = 6;             // fotogramas descargándose a la vez
+    var ANCHO_MOVIL = 860;         // mismo corte que el CSS
 
-        var scripts = document.getElementsByTagName('script');
-        for (var i = 0; i < scripts.length; i++) {
-            var src = scripts[i].src || '';
-            if (src.indexOf('fenix-scroll.js') !== -1) {
-                return src.substring(0, src.lastIndexOf('/js/fenix-scroll.js') + 1);
-            }
-        }
-        var path = window.location.pathname || '';
-        if (path.endsWith('.html') || path.endsWith('.htm')) {
-            path = path.substring(0, path.lastIndexOf('/') + 1);
-        }
-        return (window.location.origin || '') + (path.endsWith('/') ? path : path + '/');
+    // [x, y, ancho, alto, centroX, centroY, rutaX, rutaY, camaraX, camaraY]
+    //  caja del recorte · ancla de la pose · recorrido suavizado del cuerpo · cámara
+    var VUELO = D.vuelo;
+    var RITMO = D.ritmo;
+    var REPOSO = D.reposo;         // [x, y, ancho, alto]
+    var N = VUELO.length;
+    var NR = REPOSO.length;
+    var ESC_W = D.escenario[0];
+    var ESC_H = D.escenario[1];
+    var ULTIMO = VUELO[N - 1];
+
+    // Los fotogramas cuelgan de la misma carpeta que este script (sirve también con
+    // el sitio abierto desde disco).
+    var BASE = (function () {
+        var src = document.currentScript && document.currentScript.src;
+        if (src && src.lastIndexOf('/js/') !== -1) return src.slice(0, src.lastIndexOf('/js/') + 1);
+        return '/';
     })();
 
-    var prefiereReducido = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // ── Utilidades ──
+    function limitar(x, a, b) { return x < a ? a : (x > b ? b : x); }
+    function mezclar(a, b, t) { return a + (b - a) * t; }
+    function suave(t) {
+        t = limitar(t, 0, 1);
+        return t * t * t * (t * (t * 6 - 15) + 10);
+    }
+    function dos(n) { return n < 10 ? '0' + n : '' + n; }
+    function tres(n) { return n < 10 ? '00' + n : (n < 100 ? '0' + n : '' + n); }
 
-    // Estado del motor
-    var images = new Array(TOTAL_FRAMES);
-    var imagesLoaded = new Array(TOTAL_FRAMES).fill(false);
-
-    // Progreso actual renderizado (se actualiza directamente, sin lerp retardante)
-    var renderedProgress = 0;
-    var targetProgress = 0;
-    var lastRenderedFrame = -1;
-    var idleTicks = 0;
-    var scrollVelocity = 0;
-
-    // Buffer de velocidad para micro-suavizado (media móvil de 3 muestras)
-    var progressHistory = [0, 0, 0];
-    var historyIdx = 0;
-
-    // ── Secuencia de Animación Fija Final (Bucle Autónomo Continuo de 24 Fotogramas) ──
-    var TOTAL_IDLE_FRAMES = 24;
-    var idleImages = new Array(TOTAL_IDLE_FRAMES);
-    var idleImagesLoaded = new Array(TOTAL_IDLE_FRAMES).fill(false);
-    var idleStartTime = 0;
-    var IDLE_CYCLE_DURATION = 1008; // 24 frames * 42ms
-    var idleCargandoIniciado = false;
-
-    var viewW = window.innerWidth;
-    var viewH = window.innerHeight;
-    var isMobile = viewW < 860;
-    var dpr = 1;
-
-    // Referencias DOM y caché de geometría (erradica reflows en cada frame)
-    var heroPictureEl = null;
-    var scrollIndicatorEl = null;
-    var cachedHeroGeo = { x: 0, absY: 0, scale: 1, valido: false };
-    var cachedMaxScroll = 1;
-
-    // ── Sistema de Partículas Liviano (Cenizas y Chispas de Vuelo) ──
-    var particulas = [];
-    var NUM_PARTICULAS = isMobile ? 12 : 22;
-    var chispasEstela = [];
-    var ultimaPosAve = { x: 0, y: 0 };
-
-    function crearParticulaAmbiente(yAleatoria) {
-        return {
-            x: Math.random() * viewW,
-            y: yAleatoria ? Math.random() * viewH : viewH + Math.random() * 30,
-            vx: (Math.random() - 0.5) * 0.4,
-            vy: -(0.3 + Math.random() * 0.8),
-            size: 1.0 + Math.random() * 2.0,
-            alpha: 0.15 + Math.random() * 0.40,
-            color: Math.random() > 0.5 ? '255, 122, 24' : '255, 190, 46',
-            tiempo: Math.random() * 100,
-            osc: 0.8 + Math.random() * 1.2
-        };
+    /** Progreso de scroll (0..1) → fotograma con decimales, según el ritmo. */
+    function fotogramaDe(p) {
+        if (p <= 0) return 0;
+        if (p >= 1) return N - 1;
+        var lo = 0, hi = N - 1;
+        while (hi - lo > 1) {
+            var m = (lo + hi) >> 1;
+            if (RITMO[m] <= p) lo = m; else hi = m;
+        }
+        var tramo = RITMO[hi] - RITMO[lo];
+        return lo + (tramo > 0 ? (p - RITMO[lo]) / tramo : 0);
     }
 
-    function inicializarParticulas() {
-        particulas = [];
-        for (var i = 0; i < NUM_PARTICULAS; i++) {
-            particulas.push(crearParticulaAmbiente(true));
+    /** Catmull-Rom sobre una columna de VUELO: recorrido continuo entre fotogramas. */
+    function recorrido(f, col) {
+        var i = Math.floor(f);
+        if (i >= N - 1) return VUELO[N - 1][col];
+        var t = f - i;
+        var p0 = VUELO[i > 0 ? i - 1 : 0][col];
+        var p1 = VUELO[i][col];
+        var p2 = VUELO[i + 1][col];
+        var p3 = VUELO[i + 2 < N ? i + 2 : N - 1][col];
+        return 0.5 * (2 * p1 + (p2 - p0) * t
+            + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t
+            + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
+    }
+
+    // ── Estado ──
+    var vw = 0, vh = 0, dpr = 1, movil = false;
+    var escala = 1;                // escala del escenario durante el vuelo
+    var seguimiento = D.seguimiento;
+    var medio = { x: 0, y: 0 };    // dónde vuela el ave
+    var destino = { x: 0, y: 0 };  // ajuste del tramo final para aterrizar en su sitio
+    var maxScroll = 1;
+
+    var progreso = 0;              // progreso suavizado que se dibuja
+    var objetivo = 0;              // progreso real del scroll
+    var rafId = 0;
+    var ultimoTiempo = 0;
+
+    var mezclaReposo = 0;          // 0 = último fotograma del vuelo, 1 = bucle de reposo
+    var inicioReposo = 0;
+    var logoSuelto = null;         // true cuando el ave ya no es la <img> del hero
+    var aveVisibleHasta = 0;       // mantiene el ave mientras la <img> vuelve a aparecer
+    var aveAnterior = null;
+
+    var logoImg = document.querySelector('.fx-hero-logo-img');
+    var logoMarco = document.querySelector('.fx-hero-logo-frame');
+    var indicador = document.getElementById('heroScrollIndicator');
+    var indicadorOculto = false;
+
+    // ── Carga de fotogramas ──
+    // Se decodifican fuera del hilo principal y se guardan como ImageBitmap para que
+    // dibujarlos nunca obligue a decodificar en mitad del scroll.
+    var variante = '';
+    var generacion = 0;
+    var vuelo = [], reposo = [];
+    var pendientes = [], pedidos = {}, enCurso = 0;
+
+    function pedir(tipo, i) {
+        var clave = tipo + i;
+        if (pedidos[clave]) return;
+        pedidos[clave] = true;
+        pendientes.push([tipo, i]);
+    }
+
+    function bombear() {
+        var f = fotogramaDe(objetivo);
+        while (enCurso < DESCARGAS && pendientes.length) {
+            // Primero lo que está más cerca de donde está el scroll ahora
+            var mejor = 0, mejorD = Infinity;
+            for (var k = 0; k < pendientes.length; k++) {
+                var it = pendientes[k];
+                var d = it[0] === 'v' ? Math.abs(it[1] - f) : (N - 1 - f) + 6 + it[1] * 0.2;
+                if (d < mejorD) { mejorD = d; mejor = k; }
+            }
+            var item = pendientes.splice(mejor, 1)[0];
+            descargar(item[0], item[1]);
         }
     }
 
-    function emitirChispasEstela(x, y, velocidad) {
-        if (prefiereReducido || isMobile) return;
-        var cantidad = Math.min(2, Math.max(1, Math.floor(velocidad * 3)));
-        for (var i = 0; i < cantidad; i++) {
-            var angulo = Math.PI * 0.5 + (Math.random() - 0.5) * 0.8;
-            var vel = 1.2 + Math.random() * 2.2;
-            chispasEstela.push({
+    var conFetch = !!(window.fetch && window.createImageBitmap && location.protocol !== 'file:');
+
+    function descargar(tipo, i) {
+        var gen = generacion;
+        var url = BASE + D.ruta + variante + '/' + (tipo === 'v' ? tres(i) : 'r' + dos(i)) + '.webp';
+        var terminado = false;
+        enCurso++;
+
+        function listo(recurso) {
+            if (terminado) return;
+            terminado = true;
+            enCurso--;
+            if (gen === generacion && recurso) {
+                (tipo === 'v' ? vuelo : reposo)[i] = recurso;
+                if (tipo === 'v' && i === 0) document.body.classList.add('fx-canvas-activo');
+                despertar();
+            }
+            bombear();
+        }
+
+        // Camino principal: el navegador decodifica el archivo en otro hilo
+        if (conFetch) {
+            fetch(url).then(function (r) {
+                if (!r.ok) throw new Error(r.status);
+                return r.blob();
+            }).then(function (blob) {
+                return createImageBitmap(blob);
+            }).then(listo, function () { conImagen(url, listo); });
+            return;
+        }
+        conImagen(url, listo);
+    }
+
+    /** Alternativa con <img> (sitio abierto desde disco o navegadores antiguos). */
+    function conImagen(url, listo) {
+        var img = new Image();
+        img.onload = function () {
+            if (window.createImageBitmap) {
+                createImageBitmap(img).then(listo, function () { listo(img); });
+                return;
+            }
+            // decode() espera a que la página se pinte: no se le deja bloquear la carga
+            if (img.decode) img.decode().then(function () { listo(img); }, function () { listo(img); });
+            setTimeout(function () { listo(img); }, 1500);
+        };
+        img.onerror = function () { listo(null); };
+        img.src = url;
+    }
+
+    function elegirVariante() {
+        // La versión móvil está a mitad de resolución: sirve mientras no haya que ampliarla
+        var necesaria = escala * dpr <= D.escalaMovil * 1.1 ? 'm' : 'd';
+        if (necesaria === variante) return;
+        // Si ya se cargó la versión grande, no se vuelve a la pequeña
+        if (variante === 'd') return;
+        variante = necesaria;
+        generacion++;
+        vuelo = [];
+        reposo = [];
+        pendientes = [];
+        pedidos = {};
+        for (var i = 0; i < N; i++) pedir('v', i);
+        for (var j = 0; j < NR; j++) pedir('r', j);
+        bombear();
+    }
+
+    /** Fotograma cargado más cercano al pedido (mientras termina la descarga). */
+    function fotogramaDisponible(i) {
+        if (vuelo[i]) return i;
+        for (var d = 1; d < N; d++) {
+            if (i - d >= 0 && vuelo[i - d]) return i - d;
+            if (i + d < N && vuelo[i + d]) return i + d;
+        }
+        return -1;
+    }
+
+    // ── Halo ígneo: se pinta una vez y se reutiliza en cada cuadro ──
+    var halo = document.createElement('canvas');
+    (function () {
+        halo.width = halo.height = 256;
+        var h = halo.getContext('2d');
+        var g = h.createRadialGradient(128, 128, 128 * 0.12, 128, 128, 128);
+        g.addColorStop(0, 'rgba(230, 81, 0, 0.35)');
+        g.addColorStop(0.40, 'rgba(245, 124, 0, 0.18)');
+        g.addColorStop(0.75, 'rgba(255, 112, 67, 0.06)');
+        g.addColorStop(1, 'rgba(255, 50, 0, 0)');
+        h.fillStyle = g;
+        h.fillRect(0, 0, 256, 256);
+    })();
+
+    // ── Chispas que suelta el ave al moverse (solo escritorio) ──
+    var chispas = [];
+
+    function emitirChispas(x, y, velocidad) {
+        var n = Math.min(2, Math.floor(velocidad / 6));
+        for (var k = 0; k < n && chispas.length < 60; k++) {
+            var ang = Math.PI * 0.5 + (Math.random() - 0.5) * 0.8;
+            var v = 70 + Math.random() * 130;
+            chispas.push({
                 x: x + (Math.random() - 0.5) * 40,
                 y: y + (Math.random() - 0.5) * 30,
-                vx: Math.cos(angulo) * vel,
-                vy: -Math.sin(angulo) * vel - 0.6,
-                size: 1.2 + Math.random() * 1.8,
-                vida: 1.0,
-                decay: 0.04 + Math.random() * 0.04,
+                vx: Math.cos(ang) * v,
+                vy: -Math.sin(ang) * v - 36,
+                r: 1.2 + Math.random() * 1.8,
+                vida: 1,
+                caida: 2.4 + Math.random() * 2.4,
                 color: Math.random() > 0.4 ? '255, 190, 46' : '255, 122, 24'
             });
         }
     }
 
-    // ── Mapeo NO-LINEAL de Progreso a Fotograma (LUT de arco) ──
-    function progresoAFrame(progreso) {
-        var lutFloat = progreso * LUT_SIZE;
-        var lutIdx = Math.min(LUT_SIZE - 1, Math.max(0, Math.floor(lutFloat)));
-        var frac = lutFloat - lutIdx;
-        var frameA = FRAME_LUT[lutIdx];
-        var frameB = FRAME_LUT[Math.min(lutIdx + 1, LUT_SIZE)];
-        // Interpolación entre entradas de la LUT para suavidad perfecta
-        return Math.min(TOTAL_FRAMES - 1, Math.max(0, Math.round(frameA + (frameB - frameA) * frac)));
-    }
-
-    // ── Carga y Decodificación Asíncrona (Off-Thread) ──
-    function obtenerUrlFrame(idx) {
-        var num = String(idx + 1).padStart(3, '0');
-        return baseAssetPath + 'img/fenix_scroll/f_' + num + '.webp';
-    }
-
-    function cargarFrameIndividual(i, callback) {
-        if (imagesLoaded[i]) {
-            if (callback) callback();
-            return;
-        }
-        if (images[i]) return; // ya encolado
-
-        var img = new Image();
-        images[i] = img;
-        img.onload = function () {
-            if (img.decode) {
-                img.decode().then(function () {
-                    imagesLoaded[i] = true;
-                    if (callback) callback();
-                }).catch(function () {
-                    imagesLoaded[i] = true;
-                    if (callback) callback();
-                });
-            } else {
-                imagesLoaded[i] = true;
-                if (callback) callback();
-            }
-        };
-        img.src = obtenerUrlFrame(i);
-    }
-
-    function priorizarFramesCercanos(targetFrame) {
-        for (var off = 0; off <= 5; off++) {
-            var fa = targetFrame - off;
-            var fb = targetFrame + off;
-            if (fa >= 0 && !imagesLoaded[fa]) cargarFrameIndividual(fa);
-            if (fb < TOTAL_FRAMES && !imagesLoaded[fb]) cargarFrameIndividual(fb);
+    function pintarChispas(dt) {
+        if (!chispas.length) return;
+        var amort = Math.pow(0.96, dt * 60);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
+        for (var c = chispas.length - 1; c >= 0; c--) {
+            var ch = chispas[c];
+            ch.x += ch.vx * dt;
+            ch.y += ch.vy * dt;
+            ch.vx *= amort;
+            ch.vy += 144 * dt;
+            ch.vida -= ch.caida * dt;
+            if (ch.vida <= 0) { chispas.splice(c, 1); continue; }
+            ctx.fillStyle = 'rgba(' + ch.color + ', ' + (ch.vida * 0.25).toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(ch.x, ch.y, ch.r * 2, 0, 6.2832);
+            ctx.fill();
+            ctx.fillStyle = 'rgba(255, 255, 255, ' + (ch.vida * 0.85).toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(ch.x, ch.y, ch.r * 0.8, 0, 6.2832);
+            ctx.fill();
         }
     }
 
-    function precargarSecuencia() {
-        // Carga prioritaria: frames que la LUT mapea primero (0, 4, 8, 12, 15, 17, 19, 21...)
-        // más los picos de acción (frames 68, 72, 76, 91, 96, 100, 111)
-        var prioridad = [];
-        var yaCargado = {};
-
-        // 1. Primeros 15 frames reales que la LUT toca (cubre ~10% del scroll)
-        for (var s = 0; s <= 20 && prioridad.length < 15; s++) {
-            var f = FRAME_LUT[Math.min(s, LUT_SIZE)];
-            if (!yaCargado[f]) {
-                prioridad.push(f);
-                yaCargado[f] = true;
-            }
+    // ── Brasas del fondo ──
+    // Son elementos con animación CSS de transform: las mueve el compositor, no se
+    // congelan cuando el lienzo deja de pintar y no cuestan nada al hilo principal.
+    function crearBrasas() {
+        var cont = document.createElement('div');
+        cont.className = 'fx-brasas';
+        cont.setAttribute('aria-hidden', 'true');
+        var n = window.innerWidth < ANCHO_MOVIL ? 10 : 18;
+        for (var i = 0; i < n; i++) {
+            var b = document.createElement('span');
+            var dur = 14 + Math.random() * 16;
+            b.className = Math.random() > 0.5 ? 'fx-brasa fx-brasa-oro' : 'fx-brasa';
+            b.style.left = (Math.random() * 100).toFixed(2) + '%';
+            b.style.setProperty('--tam', (2 + Math.random() * 4).toFixed(1) + 'px');
+            b.style.setProperty('--dur', dur.toFixed(1) + 's');
+            b.style.setProperty('--ret', (-Math.random() * dur).toFixed(1) + 's');
+            b.style.setProperty('--deriva', ((Math.random() - 0.5) * 80).toFixed(0) + 'px');
+            b.style.setProperty('--alfa', (0.15 + Math.random() * 0.4).toFixed(2));
+            b.appendChild(document.createElement('i'));
+            cont.appendChild(b);
         }
-
-        // 2. Fotogramas clave distribuidos por toda la animación (hitos)
-        var hitos = [0, 15, 23, 28, 36, 44, 52, 56, 60, 68, 72, 80, 88, 96, 104, 111];
-        for (var h = 0; h < hitos.length; h++) {
-            if (!yaCargado[hitos[h]]) {
-                prioridad.push(hitos[h]);
-                yaCargado[hitos[h]] = true;
-            }
-        }
-
-        var inicialesPendientes = prioridad.length;
-
-        for (var p = 0; p < prioridad.length; p++) {
-            (function (idx, order) {
-                cargarFrameIndividual(idx, function () {
-                    if (order === 0) {
-                        document.body.classList.add('fx-canvas-activo');
-                        renderizar(0, 0);
-                    }
-                    inicialesPendientes--;
-                    if (inicialesPendientes === 0) {
-                        // Cargar el resto escalonadamente
-                        var restIdx = 0;
-                        function cargarRestantes() {
-                            var lote = 0;
-                            while (restIdx < TOTAL_FRAMES && lote < 8) {
-                                if (!imagesLoaded[restIdx] && !images[restIdx]) {
-                                    cargarFrameIndividual(restIdx);
-                                    lote++;
-                                }
-                                restIdx++;
-                            }
-                            if (restIdx < TOTAL_FRAMES) {
-                                setTimeout(cargarRestantes, 12);
-                            } else {
-                                setTimeout(precargarFramesIdle, 60);
-                            }
-                        }
-                        setTimeout(cargarRestantes, 10);
-                    }
-                });
-            })(prioridad[p], p);
-        }
+        canvas.parentNode.insertBefore(cont, canvas.nextSibling);
     }
 
-    function obtenerMejorImagen(idx) {
-        if (imagesLoaded[idx] && images[idx]) return images[idx];
-        for (var offset = 1; offset < TOTAL_FRAMES; offset++) {
-            var ant = idx - offset;
-            if (ant >= 0 && imagesLoaded[ant] && images[ant]) return images[ant];
-            var pos = idx + offset;
-            if (pos < TOTAL_FRAMES && imagesLoaded[pos] && images[pos]) return images[pos];
-        }
-        return images[0];
-    }
-
-    // ── Pre-carga y Selección de Fotogramas del Bucle Fijo Final ──
-    function obtenerUrlIdleFrame(idx) {
-        var num = String(idx + 1).padStart(2, '0');
-        return baseAssetPath + 'img/fenix_scroll/final_' + num + '.webp';
-    }
-
-    function precargarFramesIdle() {
-        if (idleCargandoIniciado) return;
-        idleCargandoIniciado = true;
-        for (var i = 0; i < TOTAL_IDLE_FRAMES; i++) {
-            (function (index) {
-                var img = new Image();
-                img.onload = function () {
-                    if (img.decode) {
-                        img.decode().then(function () {
-                            idleImages[index] = img;
-                            idleImagesLoaded[index] = true;
-                        }).catch(function () {
-                            idleImages[index] = img;
-                            idleImagesLoaded[index] = true;
-                        });
-                    } else {
-                        idleImages[index] = img;
-                        idleImagesLoaded[index] = true;
-                    }
-                };
-                img.src = obtenerUrlIdleFrame(index);
-            })(i);
-        }
-    }
-
-    function obtenerMejorImagenIdle(idx) {
-        if (idleImagesLoaded[idx] && idleImages[idx]) return idleImages[idx];
-        for (var offset = 1; offset < TOTAL_IDLE_FRAMES; offset++) {
-            var ant = (idx - offset + TOTAL_IDLE_FRAMES) % TOTAL_IDLE_FRAMES;
-            if (idleImagesLoaded[ant] && idleImages[ant]) return idleImages[ant];
-            var pos = (idx + offset) % TOTAL_IDLE_FRAMES;
-            if (idleImagesLoaded[pos] && idleImages[pos]) return idleImages[pos];
-        }
-        return images[TOTAL_FRAMES - 1] || images[0];
-    }
-
-    // ── Dimensionado y Caching Geométrico (Cero layout thrashing en RAF) ──
-    function actualizarGeometriaHero() {
-        heroPictureEl = document.querySelector('.fx-hero-logo-frame picture') || document.querySelector('.fx-hero-logo-img');
-        scrollIndicatorEl = document.getElementById('heroScrollIndicator');
-
-        var el = document.querySelector('.fx-hero-logo-img') || document.querySelector('.fx-hero-logo-frame');
-        if (el) {
-            var r = el.getBoundingClientRect();
-            if (r.width > 20 && r.height > 20) {
-                var scrollTop = window.pageYOffset || document.documentElement.scrollTop || 0;
-                var absCx = r.left + r.width * 0.462;
-                var absCy = (r.top + scrollTop) + r.height * 0.498;
-                var birdH = r.height * 0.982;
-                cachedHeroGeo = {
-                    x: absCx,
-                    absY: absCy,
-                    scale: birdH / 569,
-                    valido: true
-                };
-                return;
-            }
-        }
-        if (!isMobile) {
-            var fScale = Math.min((viewW * 0.90) / 1050, (viewH * 0.86) / BASE_H);
-            cachedHeroGeo = {
-                x: Math.min(viewW - 220, viewW * 0.5 + Math.min(viewW, 1200) * 0.24),
-                absY: Math.min(viewH * 0.48, 420),
-                scale: fScale,
-                valido: false
-            };
-        } else {
-            var mScale = Math.min((viewW * 0.92) / 950, (viewH * 0.48) / BASE_H);
-            cachedHeroGeo = {
-                x: viewW * 0.72,
-                absY: viewH * 0.22,
-                scale: mScale,
-                valido: false
-            };
-        }
+    // ── Geometría ──
+    function medirPagina() {
+        var doc = document.documentElement;
+        maxScroll = Math.max(1, Math.max(doc.scrollHeight, document.body.scrollHeight) - vh);
     }
 
     function redimensionar() {
-        viewW = window.innerWidth;
-        viewH = window.innerHeight;
-        isMobile = viewW < 860;
-
-        // Limitar DPR para máxima fluidez
-        var maxDpr = isMobile ? 1.15 : 1.35;
-        dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
-
-        canvas.width = Math.round(viewW * dpr);
-        canvas.height = Math.round(viewH * dpr);
-        canvas.style.width = viewW + 'px';
-        canvas.style.height = viewH + 'px';
-
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.scale(dpr, dpr);
-
-        NUM_PARTICULAS = isMobile ? 12 : 22;
-        if (particulas.length > NUM_PARTICULAS) {
-            particulas.length = NUM_PARTICULAS;
+        var w = window.innerWidth;
+        var h = window.innerHeight;
+        var nuevoDpr = Math.min(window.devicePixelRatio || 1, w < ANCHO_MOVIL ? 1.3 : 1.25);
+        // En móvil la barra de direcciones cambia el alto al hacer scroll. Encoger el
+        // lienzo cada vez obliga a reservarlo de nuevo y mueve el ave: se conserva el
+        // alto mayor mientras el ancho no cambie.
+        if (w === vw && nuevoDpr === dpr && Math.abs(h - vh) < 160 && h <= vh) {
+            medirPagina();
+            return;
         }
+        vw = w;
+        vh = h;
+        movil = vw < ANCHO_MOVIL;
+        dpr = nuevoDpr;
 
-        var doc = document.documentElement;
-        var body = document.body;
-        cachedMaxScroll = Math.max(1, (doc.scrollHeight || 0) - viewH, (body.scrollHeight || 0) - viewH);
+        canvas.width = Math.round(vw * dpr);
+        canvas.height = Math.round(vh * dpr);
+        canvas.style.width = vw + 'px';
+        canvas.style.height = vh + 'px';
 
-        actualizarGeometriaHero();
+        var aterrizaje;
+        if (movil) {
+            escala = Math.min(vw * 0.95 / 950, vh * 0.5 / ESC_H);
+            seguimiento = SEGUIMIENTO_MOVIL;
+            medio = { x: vw * 0.5, y: vh * 0.42 };
+            aterrizaje = { x: vw * 0.5, y: vh * 0.74 };
+        } else {
+            escala = Math.min(vw * 0.95 / ESC_W, vh * 0.92 / ESC_H);
+            seguimiento = D.seguimiento;
+            medio = { x: vw * 0.5, y: vh * 0.5 };
+            aterrizaje = { x: vw * 0.85, y: vh * 0.79 };
+        }
+        // Desplazamiento que deja el último fotograma justo en el punto de aterrizaje
+        var camX = ESC_W / 2 * (1 - seguimiento) + ULTIMO[8] * seguimiento;
+        var camY = ESC_H / 2 * (1 - seguimiento) + ULTIMO[9] * seguimiento;
+        destino = {
+            x: aterrizaje.x - escala * (ULTIMO[6] - camX),
+            y: aterrizaje.y - escala * (ULTIMO[7] - camY)
+        };
+
+        medirPagina();
+        elegirVariante();
     }
 
-    // ── Cálculo Cinemático de Posición y Escala ──
-    function calcularTransformacionAve(progreso, frameIdx) {
-        var meta = FRAMES_META[frameIdx] || [640, 360, 500, 500];
-        var metaCx = meta[0];
-        var metaCy = meta[1];
+    function leerScroll() {
+        return window.pageYOffset || document.documentElement.scrollTop || 0;
+    }
 
-        var scrollTop = window.pageYOffset || document.documentElement.scrollTop || 0;
-        var heroTargetX = cachedHeroGeo.x;
-        var heroTargetY = cachedHeroGeo.absY - scrollTop;
-        var heroScale = cachedHeroGeo.scale;
-
-        var birdScreenX, birdScreenY, currentScale;
-
-        if (!isMobile) {
-            var desktopScale = Math.min((viewW * 0.92) / 1050, (viewH * 0.88) / BASE_H);
-
-            var catTargetX = viewW * 0.50;
-            var catTargetY = viewH * 0.50;
-
-            var estTargetX = viewW * 0.52;
-            var estTargetY = viewH * 0.44;
-
-            var footTargetX = viewW - Math.min(320, viewW * 0.22);
-            var footTargetY = viewH - 170;
-            var footScale = Math.min(desktopScale * 1.05, (viewH * 0.55) / 569);
-
-            if (progreso < 0.26) {
-                var p = progreso / 0.26;
-                birdScreenX = heroTargetX + (catTargetX - heroTargetX) * p;
-                birdScreenY = heroTargetY + (catTargetY - heroTargetY) * p;
-                currentScale = heroScale + (desktopScale - heroScale) * p;
-            } else if (progreso < 0.65) {
-                var p2 = (progreso - 0.26) / 0.39;
-                birdScreenX = catTargetX + (estTargetX - catTargetX) * p2;
-                birdScreenY = catTargetY + (estTargetY - catTargetY) * p2;
-                currentScale = desktopScale;
-            } else {
-                var p3 = (progreso - 0.65) / 0.35;
-                birdScreenX = estTargetX + (footTargetX - estTargetX) * p3;
-                birdScreenY = estTargetY + (footTargetY - estTargetY) * p3;
-                currentScale = desktopScale + (footScale - desktopScale) * p3;
-            }
-
-        } else {
-            var mobileScale = Math.min((viewW * 0.95) / 950, (viewH * 0.50) / BASE_H);
-            var mHeroScale = heroScale || mobileScale;
-
-            var msX = heroTargetX, msY = heroTargetY;
-            var mmX = viewW * 0.50, mmY = viewH * 0.40;
-            var meX = viewW * 0.50, meY = viewH * 0.70;
-
-            if (progreso < 0.26) {
-                var pm = progreso / 0.26;
-                birdScreenX = msX + (mmX - msX) * pm;
-                birdScreenY = msY + (mmY - msY) * pm;
-                currentScale = mHeroScale + (mobileScale - mHeroScale) * pm;
-            } else if (progreso < 0.75) {
-                birdScreenX = mmX;
-                birdScreenY = mmY;
-                currentScale = mobileScale;
-            } else {
-                var pm2 = (progreso - 0.75) / 0.25;
-                birdScreenX = mmX + (meX - mmX) * pm2;
-                birdScreenY = mmY + (meY - mmY) * pm2;
-                currentScale = mobileScale;
-            }
-        }
-
-        var drawW = BASE_W * currentScale;
-        var drawH = BASE_H * currentScale;
-        var drawX = birdScreenX - metaCx * currentScale;
-        var drawY = birdScreenY - metaCy * currentScale;
-
+    /** Centro del logo del hero, en coordenadas de página, y la escala que lo iguala. */
+    function puntoLogo(scrollReal) {
+        if (!logoImg) return null;
+        var r = logoImg.getBoundingClientRect();
+        if (r.width < 20 || r.height < 20) return null;
         return {
-            x: drawX,
-            y: drawY,
-            w: drawW,
-            h: drawH,
-            birdScreenX: birdScreenX,
-            birdScreenY: birdScreenY
+            x: r.left + r.width * 0.462,
+            y: r.top + scrollReal + r.height * 0.498,
+            s: r.height * 0.982 / 569
         };
     }
 
-    // ── Renderizado Principal ──
-    function renderizar(progreso, velScroll) {
-        ctx.clearRect(0, 0, viewW, viewH);
+    /** Dónde va el centro del ave y a qué escala, para un progreso dado. */
+    function situar(p, scrollReal) {
+        var f = fotogramaDe(p);
+        var camX = ESC_W / 2 * (1 - seguimiento) + recorrido(f, 8) * seguimiento;
+        var camY = ESC_H / 2 * (1 - seguimiento) + recorrido(f, 9) * seguimiento;
+        var l = suave((p - INICIO_ATERRIZAJE) / (1 - INICIO_ATERRIZAJE));
+        var x = mezclar(medio.x, destino.x, l) + escala * (recorrido(f, 6) - camX);
+        var y = mezclar(medio.y, destino.y, l) + escala * (recorrido(f, 7) - camY);
+        var s = escala;
 
-        // Control de transición con el logo estático del Hero e indicador Desliza
-        var birdAlpha = 1.0;
-
-        if (scrollIndicatorEl) {
-            if (progreso > 0.035) {
-                if (!scrollIndicatorEl.classList.contains('oculto')) {
-                    scrollIndicatorEl.classList.add('oculto');
-                }
-            } else {
-                if (scrollIndicatorEl.classList.contains('oculto')) {
-                    scrollIndicatorEl.classList.remove('oculto');
-                }
+        // Salida del logo: del punto exacto de la <img> al vuelo libre
+        var e = suave(p / FIN_LOGO);
+        if (e < 1) {
+            var logo = puntoLogo(scrollReal);
+            if (logo) {
+                var yLogo = logo.y - p * maxScroll * ARRASTRE_LOGO;
+                x = mezclar(logo.x, x, e);
+                y = mezclar(yLogo, y, e);
+                s = mezclar(logo.s, s, e);
             }
         }
+        return { f: f, x: x, y: y, s: s, salida: e };
+    }
 
-        if (heroPictureEl) {
-            if (progreso <= 0.002) {
-                heroPictureEl.style.opacity = '1';
-            } else {
-                heroPictureEl.style.opacity = '0';
+    // ── Dibujo ──
+    function dibujarCuadro(img, caja, origenX, origenY, s, alfa, primero) {
+        // El primero se pinta normal; los siguientes se suman ('lighter'). Sobre un
+        // lienzo vacío eso da el fundido exacto entre poses, sin que el ave se vuelva
+        // translúcida a mitad de la transición.
+        ctx.globalCompositeOperation = primero ? 'source-over' : 'lighter';
+        ctx.globalAlpha = alfa;
+        ctx.drawImage(img, origenX + caja[0] * s, origenY + caja[1] * s, caja[2] * s, caja[3] * s);
+    }
+
+    function pintar(ahora, dt, pos, dibujarAve) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+
+        if (dibujarAve) {
+            var s = pos.s;
+            var primero = true;
+
+            // Pose del vuelo, con su centro clavado sobre el punto continuo del recorrido
+            var pesoVuelo = 1 - mezclaReposo;
+            var idx = fotogramaDisponible(Math.round(pos.f));
+            if (pesoVuelo > 0.001 && idx >= 0) {
+                var v = VUELO[idx];
+                dibujarCuadro(vuelo[idx], v, pos.x - s * v[4], pos.y - s * v[5], s, pesoVuelo, primero);
+                primero = false;
             }
-        }
 
-        var esFinal = progreso >= 0.985;
-        // Usar la LUT no-lineal para mapear progreso → frame
-        var frameIndex = progresoAFrame(progreso);
-        var img;
-        var imgNext = null;
-        var idleBlend = 0;
+            // Bucle de reposo: mismo escenario que el último fotograma
+            if (mezclaReposo > 0.001) {
+                var t = (ahora - inicioReposo) / 1000 * D.reposoFps + D.reposoInicio;
+                var a = Math.floor(t) % NR;
+                var b = (a + 1) % NR;
+                var frac = t - Math.floor(t);
+                var ox = pos.x - s * ULTIMO[4];
+                var oy = pos.y - s * ULTIMO[5];
+                if (reposo[a]) {
+                    dibujarCuadro(reposo[a], REPOSO[a], ox, oy, s, mezclaReposo * (reposo[b] ? 1 - frac : 1), primero);
+                    primero = false;
+                }
+                if (reposo[b] && frac > 0.001) {
+                    dibujarCuadro(reposo[b], REPOSO[b], ox, oy, s, mezclaReposo * frac, primero);
+                    primero = false;
+                }
+            }
 
-        if (esFinal) {
-            var ahora = performance.now();
-            if (idleStartTime === 0) idleStartTime = ahora;
-            var tTrans = ahora - idleStartTime;
-            var frameFloat = ((tTrans % IDLE_CYCLE_DURATION) / IDLE_CYCLE_DURATION) * TOTAL_IDLE_FRAMES;
-            var idxA = Math.floor(frameFloat) % TOTAL_IDLE_FRAMES;
-            var idxB = (idxA + 1) % TOTAL_IDLE_FRAMES;
-            idleBlend = frameFloat - Math.floor(frameFloat);
+            // Halo detrás del ave: aparece a la vez que se suelta del logo
+            if (!primero) {
+                var r = ESC_W * s * 0.44;
+                ctx.globalCompositeOperation = 'destination-over';
+                ctx.globalAlpha = suave(pos.salida * 10);
+                ctx.drawImage(halo, pos.x - r, pos.y - r, r * 2, r * 2);
+            }
 
-            img = obtenerMejorImagenIdle(idxA);
-            imgNext = obtenerMejorImagenIdle(idxB);
+            // Chispas según lo que se movió el ave en este cuadro
+            if (!movil && !reducido && aveAnterior) {
+                var dx = pos.x - aveAnterior.x, dy = pos.y - aveAnterior.y;
+                var vel = Math.sqrt(dx * dx + dy * dy) / Math.max(dt * 60, 0.25);
+                if (vel > 4) emitirChispas(pos.x, pos.y, vel);
+            }
+            aveAnterior = { x: pos.x, y: pos.y };
         } else {
-            img = obtenerMejorImagen(frameIndex);
-            idleStartTime = 0;
-            imgNext = null;
+            aveAnterior = null;
         }
 
-        var t = calcularTransformacionAve(progreso, frameIndex);
-
-        // Chispas reactivas al movimiento
-        var deltaX = t.birdScreenX - ultimaPosAve.x;
-        var deltaY = t.birdScreenY - ultimaPosAve.y;
-        var dist = Math.sqrt(deltaX * deltaX + deltaY * deltaY);
-        if (dist > 3 || Math.abs(velScroll) > 0.004) {
-            emitirChispasEstela(t.birdScreenX, t.birdScreenY, Math.min(dist / 10, 1.4));
-        }
-        ultimaPosAve.x = t.birdScreenX;
-        ultimaPosAve.y = t.birdScreenY;
-
-        var esMovimientoRapido = Math.abs(velScroll) > 0.008;
-
-        // Dibujo del Fénix (un solo paso condicional: shadow solo cuando va lento)
-        if (img && birdAlpha > 0.005) {
-            ctx.save();
-
-            // Halo radial GPU
-            var glowRadius = Math.max(t.w, t.h) * 0.44;
-            var auraGrad = ctx.createRadialGradient(
-                t.birdScreenX, t.birdScreenY, glowRadius * 0.12,
-                t.birdScreenX, t.birdScreenY, glowRadius
-            );
-            auraGrad.addColorStop(0, 'rgba(230, 81, 0, ' + (0.35 * birdAlpha) + ')');
-            auraGrad.addColorStop(0.40, 'rgba(245, 124, 0, ' + (0.18 * birdAlpha) + ')');
-            auraGrad.addColorStop(0.75, 'rgba(255, 112, 67, ' + (0.06 * birdAlpha) + ')');
-            auraGrad.addColorStop(1, 'rgba(255, 50, 0, 0)');
-
-            ctx.fillStyle = auraGrad;
-            ctx.beginPath();
-            ctx.arc(t.birdScreenX, t.birdScreenY, glowRadius, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Contorno ígneo solo cuando NO hay movimiento rápido (ahorra GPU)
-            if (!esMovimientoRapido) {
-                ctx.shadowColor = 'rgba(255, 120, 20, ' + (0.65 * birdAlpha).toFixed(3) + ')';
-                ctx.shadowBlur = isMobile ? 8 : 12;
-            }
-
-            ctx.globalAlpha = birdAlpha;
-            ctx.imageSmoothingEnabled = true;
-            ctx.imageSmoothingQuality = esMovimientoRapido ? 'medium' : 'high';
-
-            if (esFinal && imgNext && imgNext !== img) {
-                ctx.drawImage(img, t.x, t.y, t.w, t.h);
-                ctx.globalAlpha = birdAlpha * idleBlend;
-                ctx.drawImage(imgNext, t.x, t.y, t.w, t.h);
-            } else {
-                ctx.drawImage(img, t.x, t.y, t.w, t.h);
-            }
-            ctx.restore();
-        }
-
-        // Chispas de Vuelo reactivas
-        if (chispasEstela.length > 0) {
-            ctx.save();
-            for (var c = chispasEstela.length - 1; c >= 0; c--) {
-                var ch = chispasEstela[c];
-                ch.x += ch.vx;
-                ch.y += ch.vy;
-                ch.vx *= 0.96;
-                ch.vy += 0.04;
-                ch.vida -= ch.decay;
-
-                if (ch.vida <= 0) {
-                    chispasEstela.splice(c, 1);
-                    continue;
-                }
-
-                var rAlpha = Math.max(0, ch.vida);
-                ctx.fillStyle = 'rgba(' + ch.color + ', ' + (rAlpha * 0.25).toFixed(2) + ')';
-                ctx.beginPath();
-                ctx.arc(ch.x, ch.y, ch.size * 2.0, 0, Math.PI * 2);
-                ctx.fill();
-
-                ctx.fillStyle = 'rgba(255, 255, 255, ' + (rAlpha * 0.85).toFixed(2) + ')';
-                ctx.beginPath();
-                ctx.arc(ch.x, ch.y, ch.size * 0.8, 0, Math.PI * 2);
-                ctx.fill();
-            }
-            ctx.restore();
-        }
-
-        // Cenizas y brasas ambientales
-        ctx.save();
-        for (var i = 0; i < particulas.length; i++) {
-            var part = particulas[i];
-            part.tiempo += 0.02;
-            part.x += part.vx + Math.sin(part.tiempo * part.osc) * 0.35;
-            part.y += part.vy;
-
-            if (part.y < -20 || part.x < -20 || part.x > viewW + 20) {
-                particulas[i] = crearParticulaAmbiente(false);
-                continue;
-            }
-
-            ctx.fillStyle = 'rgba(' + part.color + ', ' + part.alpha.toFixed(2) + ')';
-            ctx.beginPath();
-            ctx.arc(part.x, part.y, part.size, 0, Math.PI * 2);
-            ctx.fill();
-        }
-        ctx.restore();
+        pintarChispas(dt);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
     }
 
-    // ── Bucle de Animación Reactivo (Cero-Lag con Micro-Suavizado) ──
-    var rafId = null;
-    var estaActivo = true;
-
-    function bucleAnimacion() {
-        if (!estaActivo) return;
-
-        var dif = targetProgress - renderedProgress;
-        var absDif = Math.abs(dif);
-
-        if (absDif > 0.0001) {
-            // Micro-suavizado adaptativo: seguimiento directo con filtro de vibración
-            // En v2.3 usábamos lerp con factores 0.46-0.90 que causaban retraso visible.
-            // Ahora: seguimiento DIRECTO pero con media móvil de 3 muestras para
-            // filtrar vibraciones del trackpad/scroll sin añadir latencia perceptible.
-
-            progressHistory[historyIdx] = targetProgress;
-            historyIdx = (historyIdx + 1) % 3;
-
-            if (absDif > 0.02) {
-                // Movimiento amplio: seguimiento directo (cero lag)
-                renderedProgress = targetProgress;
-            } else {
-                // Movimiento fino: media de las 3 últimas muestras para suavizar
-                renderedProgress = (progressHistory[0] + progressHistory[1] + progressHistory[2]) / 3;
-            }
-
-            // Clamp
-            renderedProgress = Math.max(0, Math.min(1, renderedProgress));
-
-            scrollVelocity = absDif;
-            idleTicks = 0;
-            renderizar(renderedProgress, scrollVelocity);
-            lastRenderedFrame = progresoAFrame(renderedProgress);
-            rafId = requestAnimationFrame(bucleAnimacion);
-        } else {
-            renderedProgress = targetProgress;
-            scrollVelocity = 0;
-            idleTicks++;
-
-            var esFinal = renderedProgress >= 0.985;
-
-            if (esFinal) {
-                // Animación final: siempre renderizar a 60fps
-                renderizar(renderedProgress, 0);
-                rafId = requestAnimationFrame(bucleAnimacion);
-            } else if (chispasEstela.length > 0) {
-                // Chispas pendientes: renderizar hasta que se disipen
-                renderizar(renderedProgress, 0);
-                rafId = requestAnimationFrame(bucleAnimacion);
-            } else if (idleTicks < 120) {
-                // Brasas ambientales: renderizar a 30fps (cada 2 ticks)
-                if (idleTicks % 2 === 0) {
-                    renderizar(renderedProgress, 0);
-                }
-                rafId = requestAnimationFrame(bucleAnimacion);
-            } else {
-                // Completamente ocioso: renderizar una vez y parar RAF
-                renderizar(renderedProgress, 0);
-                rafId = null;
-                // Se reactivará en onScroll
-            }
-        }
+    // ── Bucle ──
+    function despertar() {
+        if (!rafId) rafId = window.requestAnimationFrame(cuadro);
     }
 
-    function despertarAnimacion() {
-        if (rafId === null && estaActivo) {
-            idleTicks = 0;
-            rafId = requestAnimationFrame(bucleAnimacion);
+    function cuadro(ahora) {
+        rafId = 0;
+        var dt = ultimoTiempo ? limitar((ahora - ultimoTiempo) / 1000, 0, 0.1) : 1 / 60;
+        ultimoTiempo = ahora;
+
+        var scrollReal = leerScroll();
+        objetivo = limitar(scrollReal / maxScroll, 0, 1);
+
+        // Seguimiento exponencial: igual de rápido a 60 Hz que a 120 Hz
+        var dif = objetivo - progreso;
+        if (Math.abs(dif) < 0.00002) progreso = objetivo;
+        else progreso += dif * (1 - Math.exp(-dt / SUAVIZADO));
+
+        // Primero se lee la geometría y después se tocan clases, para no forzar un
+        // recálculo de estilos a mitad del cuadro.
+        var pos = situar(progreso, scrollReal);
+
+        // Logo del hero ↔ lienzo
+        var suelto = progreso > UMBRAL_LOGO;
+        if (suelto !== logoSuelto) {
+            if (logoMarco) logoMarco.classList.toggle('fx-logo-suelto', suelto);
+            // Al volver arriba, el ave sigue en el lienzo mientras la <img> reaparece
+            if (!suelto && logoSuelto !== null) aveVisibleHasta = ahora + 320;
+            logoSuelto = suelto;
         }
-    }
-
-    // ── Control de Scroll Pasivo y Reactivo ──
-    function calcularProgresoScroll() {
-        var scrollTop = window.pageYOffset || document.documentElement.scrollTop || document.body.scrollTop || 0;
-        return Math.min(1, Math.max(0, scrollTop / cachedMaxScroll));
-    }
-
-    function onScroll() {
-        targetProgress = calcularProgresoScroll();
-        var targetFrame = progresoAFrame(targetProgress);
-        priorizarFramesCercanos(targetFrame);
-
-        if (targetProgress > 0.35 && !idleCargandoIniciado) {
-            precargarFramesIdle();
-        }
-
-        despertarAnimacion();
-    }
-
-    // Pausar si la pestaña está oculta
-    document.addEventListener('visibilitychange', function () {
-        if (document.hidden) {
-            estaActivo = false;
-            if (rafId) cancelAnimationFrame(rafId);
-            rafId = null;
-        } else {
-            estaActivo = true;
-            redimensionar();
-            onScroll();
-            despertarAnimacion();
-        }
-    });
-
-    // Iniciar eventos nativos optimizados
-    function iniciarControladoresScroll() {
-        window.addEventListener('scroll', onScroll, { passive: true });
-        window.addEventListener('wheel', onScroll, { passive: true });
-        window.addEventListener('touchmove', onScroll, { passive: true });
-
-        if (window.gsap && window.ScrollTrigger) {
-            window.gsap.registerPlugin(window.ScrollTrigger);
-            window.ScrollTrigger.create({
-                start: 0,
-                end: "max",
-                onUpdate: function (self) {
-                    targetProgress = self.progress;
-                    var tFrame = progresoAFrame(targetProgress);
-                    priorizarFramesCercanos(tFrame);
-                    despertarAnimacion();
-                }
-            });
+        var ocultarIndicador = progreso > 0.035;
+        if (indicador && ocultarIndicador !== indicadorOculto) {
+            indicador.classList.toggle('oculto', ocultarIndicador);
+            indicadorOculto = ocultarIndicador;
         }
 
-        onScroll();
+        // Paso al bucle de reposo al llegar al final, y de vuelta al subir
+        var enFinal = pos.f >= N - 1 - 0.001;
+        var pasoFundido = dt / FUNDIDO_REPOSO;
+        if (enFinal && mezclaReposo < 1) {
+            if (mezclaReposo === 0) inicioReposo = ahora;
+            mezclaReposo = Math.min(1, mezclaReposo + pasoFundido);
+        } else if (!enFinal && mezclaReposo > 0) {
+            mezclaReposo = Math.max(0, mezclaReposo - pasoFundido);
+        }
+
+        pintar(ahora, dt, pos, suelto || ahora < aveVisibleHasta);
+
+        var sigue = progreso !== objetivo
+            || mezclaReposo > 0
+            || chispas.length > 0
+            || ahora < aveVisibleHasta;
+        if (sigue) despertar();
+        else ultimoTiempo = 0;
+        bombear();
     }
 
+    // ── Arranque ──
+    window.addEventListener('scroll', despertar, { passive: true });
     window.addEventListener('resize', function () {
         redimensionar();
-        onScroll();
-        renderizar(renderedProgress, 0);
+        despertar();
+    });
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) {
+            ultimoTiempo = 0;
+            despertar();
+        }
     });
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', function () {
-            redimensionar();
-            actualizarGeometriaHero();
-        });
+    // La altura de la página cambia al cargar fuentes e imágenes; el progreso tiene
+    // que medirse siempre contra la altura real o el ave aterriza antes o después.
+    if (window.ResizeObserver) {
+        new ResizeObserver(function () {
+            medirPagina();
+            despertar();
+        }).observe(document.body);
     }
+    window.addEventListener('load', function () {
+        medirPagina();
+        despertar();
+    });
 
     redimensionar();
-    inicializarParticulas();
-    precargarSecuencia();
-    iniciarControladoresScroll();
-    renderedProgress = targetProgress;
-    // Initialize all history slots
-    progressHistory[0] = targetProgress;
-    progressHistory[1] = targetProgress;
-    progressHistory[2] = targetProgress;
-    rafId = requestAnimationFrame(bucleAnimacion);
-
+    if (!reducido) crearBrasas();
+    objetivo = progreso = limitar(leerScroll() / maxScroll, 0, 1);
+    bombear();
+    despertar();
 })();
