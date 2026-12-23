@@ -4066,3 +4066,79 @@ body[style*="#0284c7"] .fx-pilar-chip {
         font-size: 0.80rem;
     }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   TEMPORADAS (js/temporada.js)
+   Diciembre: nieve sobre las tarjetas y luces colgando de la cabecera.
+   Octubre: telarañas, una araña en la tarjeta destacada y luces naranjas y
+   violetas. La nevada, las brasas y los murciélagos van en .capa-temporada,
+   que no recibe clics.
+   ═══════════════════════════════════════════════════════════════════════════ */
+.capa-temporada {
+    position: fixed;
+    inset: 0;
+    z-index: 1500;
+    pointer-events: none;
+}
+.adorno-temporada {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    border-radius: inherit;
+    overflow: hidden;
+    pointer-events: none;
+}
+/* Nieve acumulada en el borde de arriba. */
+.adorno-navidad .monton {
+    position: absolute; top: 0; left: 0;
+    width: 100%; height: 20px;
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25));
+}
+.adorno-navidad .destello { animation: fx-titilar 3.2s ease-in-out infinite; }
+@keyframes fx-titilar {
+    0%, 100% { opacity: 0.25; }
+    50% { opacity: 1; }
+}
+/* Telaraña en la esquina de arriba a la derecha. */
+.adorno-halloween .telarana {
+    position: absolute; top: 0; right: 0;
+    color: rgba(255, 255, 255, 0.28);
+}
+.adorno-halloween .arana {
+    position: absolute; top: 0; right: 26px;
+    display: flex; flex-direction: column; align-items: center;
+    transform-origin: top center;
+    animation: fx-arana 3.4s ease-in-out infinite alternate;
+}
+.adorno-halloween .arana .hilo {
+    display: block; width: 1px; height: 44px;
+    background: rgba(196, 181, 253, 0.55);
+}
+.adorno-halloween .arana svg { margin-top: -6px; }
+@keyframes fx-arana {
+    from { transform: translateY(-10px); }
+    to { transform: translateY(12px); }
+}
+/* Las luces cuelgan del borde de abajo de la cabecera. */
+.guirnalda-temporada {
+    position: absolute;
+    left: 0; right: 0; bottom: -14px;
+    height: 22px;
+    pointer-events: none;
+    overflow: hidden;
+}
+.guirnalda-temporada svg { display: block; }
+.guirnalda-temporada .luz {
+    fill: var(--c);
+    filter: drop-shadow(0 0 3px var(--c));
+}
+.guirnalda-temporada .foco { animation: fx-foco 3s ease-in-out infinite; }
+@keyframes fx-foco {
+    0%, 100% { opacity: 0.55; }
+    50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .adorno-navidad .destello,
+    .adorno-halloween .arana,
+    .guirnalda-temporada .foco { animation: none; }
+}

@@ -18,20 +18,21 @@ APPS: List[dict] = [
         "destacada": True,
         "tipo": "app",
         "categoria": "Finanzas personales",
-        "version": "1.2.18",
+        "version": "1.2.40",
         "tagline": "Sal de tus deudas con un plan, no con suerte.",
         "descripcion_corta": (
-            "Controla ingresos, gastos, deudas y tarjetas en un solo lugar con Fynex IA, "
-            "métodos Avalancha y Bola de Nieve, simulador de amortización y widgets para Android."
+            "Controla ingresos, gastos, deudas y tarjetas en un solo lugar. Activa un plan para salir "
+            "de deudas, deja que Fynex IA te diga qué pagar cada mes y calcula tu presupuesto con tus "
+            "propios movimientos."
         ),
         "descripcion_larga": (
-            "Debts Goodbye reúne tu vida financiera en una sola vista integral: cuánto entra, "
-            "cuánto sale, cuánto debes y cuánto te queda disponible. Diseñada por FYNEX para móvil "
-            "y web sobre la misma base de datos en tiempo real, incorpora un asesor financiero con IA "
-            "(Fynex IA), estrategias científicas de amortización acelerada (Avalancha y Bola de Nieve), "
-            "matemática unificada de cuotas de tarjeta de crédito con anclaje bancario, simulador "
-            "multiproducto de amortización y crédito, presupuestos flexibles con categorías personalizables "
-            "y widgets interactivos para la pantalla de inicio de Android."
+            "Debts Goodbye reúne tu vida financiera en una sola vista: cuánto entra, cuánto sale, cuánto "
+            "debes y cuánto te queda. En el inicio ves tu posición financiera neta con su proyección a un "
+            "año y una dona que se toca parte por parte para saber a dónde va tu dinero. Con Planes "
+            "financieros eliges Avalancha o Bola de Nieve y Fynex te acompaña mes a mes: qué pagar, cuánto "
+            "y a qué deuda, y al terminar te propone la siguiente etapa. El presupuesto se calcula solo con "
+            "tus últimos meses de movimientos, y puedes exportar toda tu información a un archivo .md e "
+            "importarla de nuevo sin duplicar nada. Móvil y web comparten la misma cuenta en tiempo real."
         ),
         "icono": "img/apps/debts-goodbye.png",
         "color": "#1E7881",
@@ -42,13 +43,13 @@ APPS: List[dict] = [
                 "icono": "🛡️",
             },
             {
-                "valor": "Simulador",
-                "etiqueta": "Amortización, tasas EA/MV y ahorro en cuotas",
-                "icono": "🧮",
+                "valor": "Planes",
+                "etiqueta": "Avalancha y Bola de Nieve con guía mes a mes",
+                "icono": "🧭",
             },
             {
                 "valor": "Fynex IA",
-                "etiqueta": "Asesor inteligente y 5 consultas gratis/día",
+                "etiqueta": "Te dice qué pagar y cómo vas, 5 consultas gratis/día",
                 "icono": "✨",
             },
             {
@@ -61,46 +62,47 @@ APPS: List[dict] = [
             {
                 "id": "ia",
                 "badge": "Asesor Financiero IA",
-                "nombre_corto": "Asesor IA",
+                "nombre_corto": "Fynex IA",
                 "icono_corto": "✨",
                 "titulo": "Fynex IA a tu Servicio",
-                "subtitulo": "Estrategias personalizadas para liquidar tus deudas",
+                "subtitulo": "Te dice qué pagar, cuánto y cuándo",
                 "desc": (
-                    "Chat inteligente con diagnóstico patrimonial en tiempo real, cálculo de DTI "
-                    "(Deuda sobre Ingreso), flujo de caja libre, registro conversacional de gastos "
-                    "e ingresos con tarjeta interactiva de confirmación y exportación de informe ejecutivo en PDF."
+                    "Pregúntale «¿qué me toca pagar este mes?» y te responde con tu plan activo: cada cuota, "
+                    "su día de pago, el siguiente paso y cuánto falta para tu meta. También te dice cómo vas "
+                    "con tus presupuestos, registra gastos e ingresos conversando y exporta todo a un .md."
                 ),
                 "captura": "img/apps/debts-goodbye/capturas/01_fynex_ia_real.png",
                 "slide": "img/apps/debts-goodbye/publicitarias/slide_01_fynex_ia.jpg",
             },
             {
-                "id": "dashboard",
+                "id": "inicio",
                 "badge": "Visión Financiera 360°",
-                "nombre_corto": "Visión 360°",
+                "nombre_corto": "Inicio",
                 "icono_corto": "📊",
                 "titulo": "Control Total de tus Finanzas",
-                "subtitulo": "Ingresos, gastos, deudas y flujo libre en un solo lugar",
+                "subtitulo": "Tu posición neta, con proyección a un año",
                 "desc": (
-                    "Dashboard unificado con posición financiera neta en vivo, ingresos mensuales, "
-                    "gastos ejecutados, saldo consolidado de deudas y cupo disponible en tarjetas de crédito."
+                    "Tu posición financiera neta cambia de color según su valor y lleva detrás la gráfica de "
+                    "tus últimos meses con la proyección de los siguientes. Debajo, tu estrategia activa, tu "
+                    "meta y tus presupuestos del mes en una sola fila."
                 ),
-                "captura": "img/apps/debts-goodbye/capturas/02_dashboard_resumen_real.png",
-                "slide": "img/apps/debts-goodbye/publicitarias/slide_02_dashboard_resumen.jpg",
+                "captura": "img/apps/debts-goodbye/capturas/02_inicio_real.png",
+                "slide": "img/apps/debts-goodbye/publicitarias/slide_02_inicio.jpg",
             },
             {
-                "id": "deudas",
-                "badge": "Métodos Avalancha y Bola de Nieve",
-                "nombre_corto": "Plan Deudas",
-                "icono_corto": "📉",
-                "titulo": "Plan Maestro de Deudas",
-                "subtitulo": "Ahorra millones en intereses y acelera tu libertad",
+                "id": "planes",
+                "badge": "Planes Financieros por Etapas",
+                "nombre_corto": "Planes",
+                "icono_corto": "🧭",
+                "titulo": "Tu Plan para Salir de Deudas",
+                "subtitulo": "Avalancha o Bola de Nieve, con guía mes a mes",
                 "desc": (
-                    "Organiza tus obligaciones por entidad bancaria, tasas EA/MV y plazo. Incluye "
-                    "estrategias científicas de pago anticipado y soporte exclusivo para Crédito Educativo "
-                    "con período de gracia de capital (pago exclusivo de intereses causados)."
+                    "Simula las estrategias, activa la que prefieras y Fynex te acompaña: qué pagar este mes, "
+                    "a qué deuda dirigir el dinero extra y cómo vas frente al plan. Puedes pausarlo, cambiar de "
+                    "estrategia o reactivarlo sin perder el historial. Al terminar, propone tu fondo de emergencia."
                 ),
-                "captura": "img/apps/debts-goodbye/capturas/03_plan_deudas_real.png",
-                "slide": "img/apps/debts-goodbye/publicitarias/slide_03_plan_deudas.jpg",
+                "captura": "img/apps/debts-goodbye/capturas/03_planes_financieros_real.png",
+                "slide": "img/apps/debts-goodbye/publicitarias/slide_03_planes_financieros.jpg",
             },
             {
                 "id": "tarjetas",
@@ -108,87 +110,98 @@ APPS: List[dict] = [
                 "nombre_corto": "Tarjetas",
                 "icono_corto": "💳",
                 "titulo": "Tarjetas y Matemática de Cuotas",
-                "subtitulo": "Cupos, fechas de corte, pagos mínimos y diferidos",
+                "subtitulo": "Cupos, cuotas y pagos mínimos al día",
                 "desc": (
-                    "Motor matemático único de cuotas compartidas entre web y app móvil. Fija anclas "
-                    "para ajustar compras si el extracto bancario difiere, simula pagos mínimos y calcula "
-                    "exactamente cuánto liberarás mes a mes."
+                    "Motor de cuotas compartido entre web y app móvil. Fija anclas para ajustar compras si el "
+                    "extracto bancario difiere, personaliza el color de cada tarjeta y mira cuánto liberarás "
+                    "mes a mes."
                 ),
                 "captura": "img/apps/debts-goodbye/capturas/04_tarjetas_credito_real.png",
                 "slide": "img/apps/debts-goodbye/publicitarias/slide_04_tarjetas_credito.jpg",
             },
             {
-                "id": "simulador",
-                "badge": "Simulador Multiproducto",
-                "nombre_corto": "Simulador",
-                "icono_corto": "🧮",
-                "titulo": "Simulador de Crédito y Amortización",
-                "subtitulo": "Calcula cuotas exactas, tablas de amortización y UVR",
+                "id": "distribucion",
+                "badge": "Distribución de Ingresos",
+                "nombre_corto": "Distribución",
+                "icono_corto": "🍩",
+                "titulo": "¿A Dónde Va tu Dinero?",
+                "subtitulo": "Toca cada parte de la gráfica y mira el detalle",
                 "desc": (
-                    "Simula créditos de vehículo, libranza, leasing habitacional y préstamos con seguro "
-                    "de vida y capitalización. Visualiza el calendario de amortización detallado y exporta a Excel/PDF."
+                    "La dona reparte tus ingresos entre gastos, deudas y disponible. Toca una parte y ves de qué "
+                    "se compone: tus categorías de gasto, la cuota de cada préstamo y tarjeta, y la cuenta de lo "
+                    "que te queda. Debajo, la evolución de tus finanzas con su proyección."
                 ),
-                "captura": "img/apps/debts-goodbye/capturas/05_simulador_credito_real.png",
-                "slide": "img/apps/debts-goodbye/publicitarias/slide_05_simulador_credito.jpg",
+                "captura": "img/apps/debts-goodbye/capturas/05_distribucion_ingresos_real.png",
+                "slide": "img/apps/debts-goodbye/publicitarias/slide_05_distribucion_ingresos.jpg",
             },
             {
                 "id": "presupuestos",
-                "badge": "Presupuestos y Flujo de Caja",
+                "badge": "Presupuesto Inteligente",
                 "nombre_corto": "Presupuestos",
                 "icono_corto": "🎯",
-                "titulo": "Protege tu Flujo de Caja",
-                "subtitulo": "Establece metas mensuales y evita gastos innecesarios",
+                "titulo": "Presupuestos que se Calculan Solos",
+                "subtitulo": "Con lo que de verdad gastas cada mes",
                 "desc": (
-                    "Crea categorías personalizadas con iconos y colores dinámicos. Configura límites "
-                    "de gasto, decide con un interruptor si incluir o separar deudas del presupuesto general "
-                    "y recibe alertas preventivas antes de sobregirarte."
+                    "El botón «Calcular con mis movimientos» propone tu presupuesto general y el del mes con tus "
+                    "últimos 6 meses: no se infla por una compra puntual, reparte los gastos que pagas solo "
+                    "algunos meses y cada cifra trae su porqué. Nada cambia hasta que pulsas Aplicar."
                 ),
-                "captura": "img/apps/debts-goodbye/capturas/06_presupuestos_flujo_real.png",
-                "slide": "img/apps/debts-goodbye/publicitarias/slide_06_presupuestos_flujo.jpg",
+                "captura": "img/apps/debts-goodbye/capturas/06_presupuesto_inteligente_real.png",
+                "slide": "img/apps/debts-goodbye/publicitarias/slide_06_presupuesto_inteligente.jpg",
             },
         ],
         "novedades": [
             {
-                "titulo": "Widgets para Android (AppWidgets)",
-                "desc": "Resumen Financiero (4x2) y Acciones Rápidas (2x2) nativos en pantalla de inicio con sincronización automática en tiempo real.",
-                "icono": "📱",
+                "titulo": "Planes financieros por etapas",
+                "desc": "Activa Avalancha o Bola de Nieve y Fynex te guía mes a mes. Al salir de deudas te propone la siguiente etapa: tu fondo de emergencia.",
+                "icono": "🧭",
             },
             {
-                "titulo": "Crédito Educativo con Período de Gracia",
-                "desc": "Cálculo financiero que durante la prórroga de capital exige solo intereses causados, liberando flujo para amortizar la deuda más cara.",
-                "icono": "🎓",
+                "titulo": "Presupuesto inteligente",
+                "desc": "Un botón calcula tu presupuesto general y el del mes con tus movimientos reales, sin inflarlo por compras puntuales.",
+                "icono": "✨",
             },
             {
-                "titulo": "Presupuesto de Deudas Flexible",
-                "desc": "Límite editable para la categoría Deudas con opción para decidir si computan dentro del presupuesto mensual o se gestionan por separado.",
-                "icono": "📊",
+                "titulo": "Inicio con proyección",
+                "desc": "Posición financiera neta con su gráfica de fondo y la proyección de los próximos meses, también en la evolución financiera.",
+                "icono": "📈",
             },
             {
-                "titulo": "Modales Asíncronos Integrados",
-                "desc": "Reemplazo de diálogos nativos por ventanas modales asíncronas con diseño estilizado, autoenfoque y atajos Enter y Escape en web.",
-                "icono": "💻",
+                "titulo": "Dona que se toca parte por parte",
+                "desc": "La distribución de ingresos muestra el detalle de gastos, cuotas de deudas y tarjetas, y lo que queda disponible.",
+                "icono": "🍩",
             },
             {
-                "titulo": "Gastos de Viaje Compartidos",
-                "desc": "Reparte cuentas entre varias personas en salidas o viajes grupales y liquida quién le debe cuánto a quién con un solo clic.",
-                "icono": "✈️",
+                "titulo": "Respaldo completo en .md",
+                "desc": "Exporta desde Fynex IA toda tu información e impórtala de nuevo: detecta lo nuevo y lo que cambió, sin duplicar.",
+                "icono": "🗂️",
             },
             {
-                "titulo": "Android 15+ Edge-to-Edge y R8",
-                "desc": "Cumplimiento total de Google Play SDK 36: diseño visual borde a borde nativo, ofuscación R8 y cero identificadores de publicidad.",
-                "icono": "⚡",
+                "titulo": "Nieve en diciembre, Halloween en octubre",
+                "desc": "La app se decora sola según el mes: nieve y luces en diciembre, murciélagos y telarañas en octubre.",
+                "icono": "❄️",
             },
         ],
         "caracteristicas": [
             {
                 "emoji": "📊",
                 "titulo": "Todo tu dinero en una vista",
-                "texto": "Ingresos, gastos, deudas y tarjetas en un solo panel, con tu posición financiera neta siempre clara y al día.",
+                "texto": "Ingresos, gastos, deudas y tarjetas en un solo panel, con tu posición financiera neta y su proyección siempre a la vista.",
             },
             {
                 "emoji": "🤖",
                 "titulo": "Fynex IA: Tu copiloto financiero",
-                "texto": "Diagnósticos en vivo, 5 consultas diarias sin costo, registro conversacional de apuntes y reportes ejecutivos en PDF.",
+                "texto": "Te dice qué pagar este mes y cómo vas con tus presupuestos, registra apuntes conversando y exporta tu información.",
+            },
+            {
+                "emoji": "🧭",
+                "titulo": "Un plan para salir de deudas",
+                "texto": "Elige Avalancha o Bola de Nieve, sigue la guía de cada mes y registra cada pago. Nada se marca como pagado sin tu confirmación.",
+            },
+            {
+                "emoji": "🎯",
+                "titulo": "Presupuestos que se calculan solos",
+                "texto": "Categorías con tus nombres, iconos y colores, y un cálculo que usa lo que de verdad gastas para proponer cada límite.",
             },
             {
                 "emoji": "💳",
@@ -196,19 +209,9 @@ APPS: List[dict] = [
                 "texto": "Las compras a cuotas avanzan con el calendario. Si el banco difiere, fijas un ancla y la progresión continúa desde ahí.",
             },
             {
-                "emoji": "🎯",
-                "titulo": "Presupuestos con categorías propias",
-                "texto": "Define cuánto gastar en cada aspecto de tu vida, personalizando nombres, iconos dinámicos y paletas de color.",
-            },
-            {
                 "emoji": "🧮",
                 "titulo": "Simulador de amortización y crédito",
                 "texto": "Compara escenarios para libre inversión, vivienda, UVR o vehículos y descubre cuánto ahorras en intereses abonando de otra forma.",
-            },
-            {
-                "emoji": "📱",
-                "titulo": "Widgets de escritorio en Android",
-                "texto": "Consulta balances, ingresos y gastos directamente desde la pantalla de inicio de tu smartphone sin abrir la app.",
             },
             {
                 "emoji": "✈️",
@@ -218,7 +221,7 @@ APPS: List[dict] = [
             {
                 "emoji": "🔒",
                 "titulo": "Privacidad y cero publicidad",
-                "texto": "Tus finanzas son estrictamente tuyas. Sin anuncios invasivos, sin venta de datos a terceros y con total transparencia.",
+                "texto": "Tus finanzas son estrictamente tuyas. Sin anuncios, sin venta de datos a terceros y con un respaldo .md que te llevas cuando quieras.",
             },
         ],
         "arquitectura": [

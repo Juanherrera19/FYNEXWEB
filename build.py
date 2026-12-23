@@ -156,7 +156,7 @@ def tarjeta(app: dict) -> str:
                              loading="lazy" decoding="async">
                     </div>
                 </div>
-            </div>""" % miniatura("img/apps/debts-goodbye/capturas/02_dashboard_resumen_real.png", 148)
+            </div>""" % miniatura("img/apps/debts-goodbye/capturas/02_inicio_real.png", 148)
     elif slug == "audiout":
         mockup_html = """
             <div class="fx-card-mockup-col fx-mockup-col-audiout">
@@ -322,7 +322,7 @@ def generar_hero_visual(app: dict) -> str:
                 <div class="fx-celular-frame fx-celular-hero">
                     <div class="fx-celular-speaker"></div>
                     <div class="fx-celular-pantalla">
-                        <img src="/img/apps/debts-goodbye/capturas/02_dashboard_resumen_real.png" 
+                        <img src="/img/apps/debts-goodbye/capturas/02_inicio_real.png" 
                              alt="Debts Goodbye Dashboard Financiero" 
                              class="fx-celular-img" 
                              width="275" 
@@ -331,10 +331,10 @@ def generar_hero_visual(app: dict) -> str:
                     </div>
                 </div>
                 <div class="fx-floating-chip chip-abajo-izq">
-                    <span class="chip-ico">🤖</span>
+                    <span class="chip-ico">🧭</span>
                     <div class="chip-info">
-                        <span class="chip-tit">Asesor Fynex IA</span>
-                        <span class="chip-val">Diagnóstico DTI Activo</span>
+                        <span class="chip-tit">Plan financiero</span>
+                        <span class="chip-val">Guía mes a mes</span>
                     </div>
                 </div>
             </div>"""
@@ -453,7 +453,7 @@ def generar_pilares(app: dict) -> str:
                 <div class="fx-pilar-numero">01</div>
                 <div class="fx-pilar-icono">🧮</div>
                 <h3>Amortización Científica: Avalancha vs Bola de Nieve</h3>
-                <p>Compara el impacto financiero de liquidar primero las deudas de mayor tasa efectiva anual (Avalancha) frente a las de menor saldo (Bola de Nieve). Incluye soporte exclusivo para Crédito Educativo con período de gracia de capital.</p>
+                <p>Compara el impacto financiero de liquidar primero las deudas de mayor tasa efectiva anual (Avalancha) frente a las de menor saldo (Bola de Nieve). Activas la estrategia que prefieras y Fynex te guía mes a mes: la cuota de cada deuda, el abono extra y cómo vas frente al plan. Incluye soporte para Crédito Educativo con período de gracia de capital.</p>
                 <div class="fx-pilar-chip">Ahorro proyectado de hasta 42% en intereses</div>
             </article>
             <article class="fx-pilar-card">
@@ -816,7 +816,7 @@ def generar_detalle(app: dict) -> str:
     if slug == "debts-goodbye":
         badge_hero = "✦ SAAS FINANCIERO PERSONAL"
         hero_titulo = "Sal de tus deudas con un plan, no con suerte."
-        tagline_txt = "Control total de ingresos, gastos, deudas y tarjetas con Fynex IA, estrategias científicas Avalancha y Bola de Nieve, y sincronización nativa en tiempo real."
+        tagline_txt = "Ingresos, gastos, deudas y tarjetas en un solo lugar. Activa un plan Avalancha o Bola de Nieve, deja que Fynex IA te diga qué pagar cada mes y calcula tu presupuesto con tus propios movimientos."
     elif slug == "audiout":
         badge_hero = "✦ ESTACIÓN DE AUDIO NATIVA PARA WINDOWS"
         hero_titulo = "Sincroniza y duplica audio en Windows al unísono."

@@ -30,6 +30,9 @@ plantillas/descargas.html     Página de descargas (productos con url_descargas)
 estaticos/                    CSS, JS e imágenes, se copian tal cual
 estaticos/js/fenix-scroll.js  Motor del vuelo del fénix en la portada
 estaticos/js/fenix-datos.js   Datos del vuelo. Generado, no se edita a mano
+estaticos/js/temporada.js     Nieve en diciembre y Halloween en octubre (ver Temporadas)
+estaticos/img/apps/           Icono, capturas y slides de cada producto
+estaticos/img/mini/           Miniaturas .webp. Generadas por herramientas/miniaturas.py
 estaticos/img/fenix/          Fotogramas del vuelo listos para servir. Generados
 fuentes/fenix_scroll/         Fotogramas maestros del video. No se publican
 fuentes/logo_animado/         Logo animado del hero, maestro. No se publica
@@ -79,6 +82,16 @@ plantillas ni estilos.
 
 El icono va en `estaticos/img/apps/`. Un producto en `"proximamente"` aparece atenuado
 en el catálogo y no genera página de detalle.
+
+### Capturas de Debts Goodbye
+
+`estaticos/img/apps/debts-goodbye/capturas/` (6 capturas reales) y `publicitarias/`
+(los slides de Google Play y el feature graphic) son copias de
+`DEBTS GOODBYE\google_play_assets`, que las genera con datos de demostración. Para
+actualizarlas: regenerarlas allá, copiarlas aquí con los mismos nombres, revisar el
+`showcase` del catálogo y correr `python herramientas/miniaturas.py` para rehacer las
+miniaturas. Si cambia el nombre de la captura del hero (`02_inicio_real.png`), hay que
+cambiarlo también en `build.py` y en la lista `FIJAS` de `herramientas/miniaturas.py`.
 
 ## Despliegue
 
@@ -227,6 +240,21 @@ Medido con Chrome (traza de rendimiento, scroll de ida y vuelta a 1600 px/s): en
 escritorio, de 101 a 22 cuadros perdidos y de 27 a 8 con zonas sin pintar; en móvil,
 de 18 a 15 y de 12 a 6.
 
+## Temporadas
+
+`estaticos/js/temporada.js` decora el sitio según el mes, igual que Debts Goodbye:
+
+- **Diciembre**: nieve con cristales, nieve acumulada sobre las tarjetas y luces de
+  colores colgando de la cabecera.
+- **Octubre**: brasas, murciélagos, telarañas, una araña en la primera tarjeta del
+  catálogo y luces naranjas y violetas.
+- El resto del año, nada.
+
+Va en una capa que no recibe clics y no se anima con la pestaña oculta. Con «reducir
+movimiento» nieva más despacio y sin viento, y los murciélagos no salen. Para ver otra
+temporada: `localStorage.setItem('fx_temporada', 'halloween')` (o `navidad`, `normal`) y
+recargar. Los estilos están al final de `estaticos/fynex.css`.
+
 ## Notas
 
 - Todo texto que sale del catálogo se escapa antes de insertarse en la página. Hoy el
@@ -235,6 +263,9 @@ de 18 a 15 y de 12 a 6.
 - Si una plantilla queda con un marcador `{{...}}` sin valor, el build falla a
   propósito: es mejor verlo al generar que descubrirlo en producción.
 - El sitio genera `robots.txt` y `sitemap.xml` automáticamente a partir del catálogo.
+- Las plantillas piden `fynex.css` y los `.js` con `?v=5.2`. Al cambiar uno de esos
+  archivos, sube ese número en las tres plantillas para que el navegador no use la copia
+  vieja.
 - Las animaciones CSS se anulan bajo `prefers-reduced-motion`. El vuelo del fénix se
   mantiene, porque lo mueve el propio scroll, pero sin brasas ni chispas. Windows activa
   esa preferencia al desactivar «Mostrar animaciones».

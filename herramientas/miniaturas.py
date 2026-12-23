@@ -33,7 +33,7 @@ CALIDAD = 86
 
 # (imagen dentro de estaticos/, ancho en pantalla en px CSS)
 FIJAS = [
-    ("img/apps/debts-goodbye/capturas/02_dashboard_resumen_real.png", 148),
+    ("img/apps/debts-goodbye/capturas/02_inicio_real.png", 148),
     ("img/apps/audiout/capturas_reales/01_multi_salida_real.png", 190),
 ]
 ANCHO_ICONO_TARJETA = 48
